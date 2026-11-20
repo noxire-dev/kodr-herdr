@@ -166,7 +166,7 @@ export function feed(t) {
         if (woke) rows.push({ kind: "note", text: `Woken by ${woke[1].replace(/^session /, "")}` });
         else if (cmd) rows.push({ kind: "user", text: cmd[1], at: l.timestamp });
         else if (c.trim().startsWith("[Request interrupted")) rows.push({ kind: "note", text: "Interrupted" });
-        else if (!c.startsWith("<")) rows.push({ kind: "user", text: clip(c, MAX_TEXT), at: l.timestamp });
+        else if (!c.startsWith("<")) rows.push({ kind: "user", text: clip(c, MAX_TEXT), at: l.timestamp, uuid: l.uuid });
       } else if (Array.isArray(c)) {
         const images = [];
         let text = null;
@@ -187,7 +187,7 @@ export function feed(t) {
         }
         // Claude's own marker when a turn is stopped: a note, not something the person said.
         if (text !== null && text.trim().startsWith("[Request interrupted")) { rows.push({ kind: "note", text: "Interrupted" }); continue; }
-        if (text !== null || images.length) rows.push({ kind: "user", text: clip((text ?? "").replace(/\[Image #\d+\]\s*/g, "").trim(), MAX_TEXT), images, at: l.timestamp });
+        if (text !== null || images.length) rows.push({ kind: "user", text: clip((text ?? "").replace(/\[Image #\d+\]\s*/g, "").trim(), MAX_TEXT), images, at: l.timestamp, uuid: l.uuid });
       }
     } else if (l.type === "assistant") {
       model = l.message?.model ?? model;
@@ -250,7 +250,7 @@ export function feed(t) {
 
   if (tasks.size) todos = [...tasks.values()].filter((x) => x.status !== "deleted");
   const latest = turns.at(-1) ?? null;
-  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, model, mode: mode(t), reviewed, latest, todos, rows: rows.slice(-MAX_ROWS) };
+  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode: mode(t), reviewed, latest, todos, rows: rows.slice(-MAX_ROWS) };
 }
 
 // The permission mode Claude's status line shows right now (Shift+Tab cycles it); null while a

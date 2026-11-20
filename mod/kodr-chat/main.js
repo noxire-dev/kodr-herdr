@@ -75,7 +75,8 @@ export default class KodrChat extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); }
+        if (c === "fork-toggle") this.toggleFork(cx);
+        else if (c === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); }
         else if (c.startsWith("mode-") && modeOf(c.slice(5))) this.setMode(c.slice(5), cx);
       }
     });
@@ -121,6 +122,8 @@ export default class KodrChat extends View {
           const last = JSON.stringify(next.rows.at(-1)), prev = JSON.stringify(this.view?.rows?.at(-1));
           if (last !== prev || next.rows.length !== this.view?.rows?.length) this.stick = true;
           this.view = next;
+          const draft = shared("kodr.fork.draft");
+          if (draft?.session === next.session) { setShared("kodr.fork.draft", null); if (!this.input.value().trim()) this.input.set_value(draft.text); }
           this.error = null;
           const said = new Set(next.rows.filter((r) => r.kind === "user").map((r) => r.text.trim()));
           this.pending = this.pending.filter((p) => !said.has(p.text) && Date.now() - p.at < 120_000);
@@ -429,9 +432,36 @@ export default class KodrChat extends View {
       .on_click((_e, cx) => onClick(cx)).child(svg(icon(name)).size(14));
   }
 
+  forkOn() { return shared("kodr.chat.fork") ?? true; }
+  toggleFork(cx) { setShared("kodr.chat.fork", !this.forkOn()); cx.notify(); }
+
+  // A new session holding everything before this message, resumed in a new tab; the message waits in
+  // that chat's box to be edited and sent. The original conversation is left as it was.
+  fork(r, cx) {
+    const v = this.view;
+    if (!v?.transcript || this.forking) return;
+    this.forking = true;
+    cx.spawn(async (cx) => {
+      try {
+        const res = JSON.parse((await exec(this.config.node, [`${this.config.root}/feed/kodr-fork.mjs`, v.transcript, r.uuid])).stdout || "{}");
+        if (!res.ok) { this.forkError = res.error ?? "Couldn't fork"; return; }
+        setShared("kodr.fork.draft", { session: res.session, text: r.text });
+        run("tab.new", { name: "fork", folder: v.cwd, argv: [...(this.config.launch ?? ["claude"]), "--resume", res.session] });
+      } catch (e) { this.forkError = String(e); }
+      finally { this.forking = false; cx.notify(); }
+    });
+  }
+
   user(r, i, t, pending) {
-    return v_flex().id(`u${i}`).mt(i ? 18 : 6).mb(10).px(12).py(9).gap(8).rounded(4).border_1()
+    const canFork = !pending && Boolean(r.uuid) && i !== this.firstUser && this.forkOn();
+    const over = canFork && this.hover === `u${i}`;
+    return v_flex().id(`u${i}`).relative().mt(i ? 18 : 6).mb(10).px(12).py(9).gap(8).rounded(4).border_1()
       .border_color(t.border).bg(t.chrome).text_color(t.foreground)
+      .when(canFork, (el) => el.on_hover((h, cx) => { if (h) this.hover = `u${i}`; else if (this.hover === `u${i}`) this.hover = null; cx.notify(); }))
+      .when(over, (el) => el.child(div().id(`fk${i}`).absolute().top(6).right(8).px(6).h(20).flex().gap(4).items_center()
+        .rounded(3).border_1().border_color(t.border).bg(t.popover).text_size(11.5).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.fork(r, cx))
+        .child(svg(icon("fork")).size(12)).child(this.forking ? "Forking…" : "Fork from here")))
       .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(3).border_1().border_color(t.border)))))
       .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, r.text).selectable()))
@@ -551,6 +581,7 @@ export default class KodrChat extends View {
 
   rows(rows, t) {
     const out = [];
+    this.firstUser = rows.findIndex((r) => r.kind === "user");
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (r.kind === "user") out.push(this.user(r, i, t));
@@ -579,7 +610,15 @@ export default class KodrChat extends View {
         .child(v_flex().flex_1().gap(1)
           .child(div().text_size(12.5).text_color(m.id === "bypass" ? t.blocked : t.foreground).child(m.label))
           .child(div().text_size(11.5).text_color(t.dim).child(m.desc)))))
-      .child(div().px(10).pt(6).pb(4).text_size(11).text_color(t.dim).child("Same as Shift+Tab in the terminal"));
+      .child(div().px(10).pt(6).pb(4).text_size(11).text_color(t.dim).child("Same as Shift+Tab in the terminal"))
+      .child(div().mt(4).h(1).bg(t.border))
+      .child(div().px(10).pt(8).pb(6).text_size(11.5).text_color(t.dim).child("Chat"))
+      .child(h_flex().id("opt-fork").px(10).py(6).gap(10).items_start().cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.toggleFork(cx))
+        .child(div().w(14).pt(1).flex_none().child(this.forkOn() ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
+        .child(v_flex().flex_1().gap(1)
+          .child(div().text_size(12.5).text_color(t.foreground).child("Fork from a message"))
+          .child(div().text_size(11.5).text_color(t.dim).child("Branch at any of your messages, in a new tab"))));
   }
 
   menuView(t) {

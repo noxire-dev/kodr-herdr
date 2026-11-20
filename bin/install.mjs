@@ -52,7 +52,9 @@ if (global !== wasGlobal || global) {
 // Claude (Kodr)'s own settings carry the hooks only when the global file doesn't (never both).
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(global ? {} : { hooks: HOOKS }, null, 2));
-fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/"), hc: hc.replace(/\\/g, "/") }, null, 2));
+// Bypass is offered in the mode menu (the Shift+Tab cycle) but never the default.
+const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/"), "--allow-dangerously-skip-permissions"];
+fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/"), hc: hc.replace(/\\/g, "/"), launch }, null, 2));
 for (const mod of ["kodr-chat", "kodr-review", "kodr-pane"]) {
   const to = path.join(app, "mods", mod);
   fs.rmSync(to, { recursive: true, force: true });
@@ -61,9 +63,6 @@ for (const mod of ["kodr-chat", "kodr-review", "kodr-pane"]) {
 fs.cpSync(path.join(root, "herdr", "themes", "kodr-zed.json"), path.join(app, "themes", "kodr-zed.json"));
 // The kodr layout is Kodr's own (main stays the person's): replaced on every install.
 fs.cpSync(path.join(root, "herdr", "layout-kodr.json"), path.join(app, "layouts", "kodr.json"));
-
-// Bypass is offered in the mode menu (the Shift+Tab cycle) but never the default.
-const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/"), "--allow-dangerously-skip-permissions"];
 
 // "Claude (Kodr)" in herdr's own new-agent menu: an entry added to the person's programs.json,
 // whose other entries are kept as they are.

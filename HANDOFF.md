@@ -10,6 +10,8 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
 - `bin/install.mjs --global | --local` (`758529d`): moves Kodr's hooks into/out of `~/.claude/settings.json` (backup first).
   NOT RUN: the agent was blocked from editing global Claude settings; the user runs it.
 
+- Fork from a message: hover a user message, "Fork from here" -> `feed/kodr-fork.mjs` copies the transcript up to it under a new id, `claude --resume` in a new tab, the message waits in that chat's box. Toggle in the Ctrl+Shift+M menu (`kodr.chat.fork`, command `kodr-chat.fork-toggle`).
+
 ## Next (user approved, in this order)
 1. Desktop notifications when a Claude needs you (blocked on a permission, question, done unseen).
 2. Past Claude sessions: list `~/.claude/projects/**/*.jsonl`, reopen one with `claude --resume <id>` in a new herdr tab.
