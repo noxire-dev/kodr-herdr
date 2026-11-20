@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { randomUUID } from "node:crypto";
+import { checkpoint } from "./checkpoint.mjs";
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -70,11 +71,24 @@ function say(text) {
   setStatus("working");
 }
 
+const tools = new Map();
+function toolRow(id, name, input) {
+  let row = tools.get(id);
+  if (!row) {
+    row = { kind: "tool", id, name, summary: summarize(name, input), state: "running" };
+    tools.set(id, row);
+    view.rows.push(row);
+    console.log(`  ${name} ${row.summary}`);
+  }
+  return row;
+}
+
+// The ask lives on its tool's row, so the command shows once.
 const pending = new Map();
-async function canUseTool(toolName, input, { signal }) {
+async function canUseTool(toolName, input, { signal, toolUseID }) {
   const id = randomUUID();
-  const row = { kind: "ask", id, tool: toolName, summary: summarize(toolName, input), state: "pending" };
-  view.rows.push(row);
+  const row = toolRow(toolUseID ?? id, toolName, input);
+  row.ask = { id, state: "pending" };
   console.log(`? ${toolName}: ${row.summary}  (answer in the chat pane)`);
   setStatus("blocked");
   const allow = await new Promise((resolve) => {
@@ -82,7 +96,7 @@ async function canUseTool(toolName, input, { signal }) {
     signal.addEventListener("abort", () => resolve(false), { once: true });
   });
   pending.delete(id);
-  row.state = allow ? "allowed" : "denied";
+  row.ask.state = allow ? "allowed" : "denied";
   setStatus("working");
   return allow
     ? { behavior: "allow", updatedInput: input }
@@ -96,6 +110,7 @@ const q = query({
     ...(model ? { model } : {}),
     permissionMode: "default",
     settingSources: ["user", "project", "local"],
+    includePartialMessages: true,
     canUseTool,
   },
 });
@@ -124,27 +139,38 @@ drainInbox();
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => line.trim() && say(line.trim()));
 
-const tools = new Map();
 setStatus("idle");
 flush();
 console.log(`kodr-agent: ${cwd}  (view: ${dir})`);
 
+// Text streams into a row; the finished assistant block then replaces it.
+const streaming = [];
+let turn = 0, lastCheckpoint = null;
+
 for await (const msg of q) {
-  if (msg.type === "system" && msg.subtype === "init") {
+  if (msg.type === "stream_event" && !msg.parent_tool_use_id) {
+    const e = msg.event;
+    if (e.type === "content_block_start" && e.content_block.type === "text") {
+      const row = { kind: "text", text: "", streaming: true };
+      streaming.push(row);
+      view.rows.push(row);
+    } else if (e.type === "content_block_delta" && e.delta.type === "text_delta" && streaming.length) {
+      const row = streaming[streaming.length - 1];
+      row.text = clip(row.text + e.delta.text, MAX_TEXT);
+      changed();
+    }
+  } else if (msg.type === "system" && msg.subtype === "init") {
     view.session = msg.session_id;
     view.model = msg.model ?? view.model;
     changed();
   } else if (msg.type === "assistant" && !msg.parent_tool_use_id) {
     for (const block of msg.message.content) {
-      if (block.type === "text" && block.text.trim()) {
-        view.rows.push({ kind: "text", text: clip(block.text, MAX_TEXT) });
-        console.log(block.text);
-      } else if (block.type === "tool_use") {
-        const row = { kind: "tool", id: block.id, name: block.name, summary: summarize(block.name, block.input), state: "running" };
-        tools.set(block.id, row);
-        view.rows.push(row);
-        console.log(`  ${block.name} ${row.summary}`);
-      }
+      if (block.type === "text") {
+        const row = streaming.shift();
+        if (row) Object.assign(row, { text: clip(block.text, MAX_TEXT), streaming: false });
+        else if (block.text.trim()) view.rows.push({ kind: "text", text: clip(block.text, MAX_TEXT) });
+        if (block.text.trim()) console.log(block.text);
+      } else if (block.type === "tool_use") toolRow(block.id, block.name, block.input);
     }
     changed();
   } else if (msg.type === "user" && !msg.parent_tool_use_id && Array.isArray(msg.message.content)) {
@@ -158,7 +184,18 @@ for await (const msg of q) {
     }
     changed();
   } else if (msg.type === "result") {
-    view.rows.push({ kind: "end", ms: msg.duration_ms, cost: msg.total_cost_usd ?? null, error: msg.is_error });
+    for (const row of streaming.splice(0)) row.streaming = false;
+    view.rows = view.rows.filter((r) => r.kind !== "text" || r.text.trim());
+    turn += 1;
+    let cp = null;
+    try {
+      cp = checkpoint(cwd, { session: view.session ?? "unknown", turn, scratch: dir, previous: lastCheckpoint });
+    } catch (e) {
+      console.error(`checkpoint failed: ${e.message}`);
+    }
+    if (cp) lastCheckpoint = cp.sha;
+    view.rows.push({ kind: "end", ms: msg.duration_ms, cost: msg.total_cost_usd ?? null, error: msg.is_error,
+      checkpoint: cp?.sha ?? null, stat: cp?.stat ?? "" });
     setStatus("done");
   }
 }

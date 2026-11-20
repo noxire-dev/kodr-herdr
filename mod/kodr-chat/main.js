@@ -1,11 +1,12 @@
 // Structured chat for a kodr-agent terminal: reads the view the sidecar writes, sends messages
 // and permission answers back through its inbox folder.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
 import { focused, home, readTextFile, writeTextFile, watchFolder, theme } from "herdr";
 
 const root = () => `${home()}/.kodr-herdr`;
 const viewDir = (terminal) => `${root()}/t/${terminal}`;
+const icon = (name) => `mods/kodr-chat/${name}.svg`;
 
 export default class KodrChat extends View {
   init(_props, cx) {
@@ -50,9 +51,8 @@ export default class KodrChat extends View {
   apply(text) {
     let next;
     try { next = JSON.parse(text); } catch { return; } // caught mid-rename; the next change rereads
-    const grew = (next.rows?.length ?? 0) !== (this.view?.rows?.length ?? 0);
     this.view = next;
-    if (grew) this.scroll.scroll_to_item(next.rows.length - 1);
+    this.stick = true;
   }
 
   post(cmd, cx) {
@@ -69,69 +69,127 @@ export default class KodrChat extends View {
     cx.notify();
   }
 
-  button(id, label, color, t, onClick) {
-    return div().id(id).px(10).h(26).flex().items_center().rounded(6).cursor_pointer()
-      .border_1().border_color(t.border).text_size(12).text_color(color).hover((s) => s.bg(t.hover))
+  toggle(key, cx) {
+    if (this.open.has(key)) this.open.delete(key);
+    else this.open.add(key);
+    cx.notify();
+  }
+
+  button(id, label, t, primary, onClick) {
+    return div().id(id).px(12).h(26).flex().items_center().rounded(6).cursor_pointer().text_size(12)
+      .when(primary, (el) => el.bg(t.solid).text_color(t.solid_foreground))
+      .when(!primary, (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => onClick(cx)).child(label);
   }
 
-  row(r, i, t) {
-    const gutter = (glyph, color) => div().w(22).flex_none().text_size(12).text_color(color).child(glyph);
-    if (r.kind === "user")
-      return h_flex().id(`r${i}`).items_start().gap(8).pt(14).pb(4)
-        .child(div().size(22).flex_none().rounded(11).bg(t.accent).text_color(t.accent_foreground).text_size(11).flex().items_center().justify_center().child("you"))
-        .child(div().flex_1().min_w(0).text_color(t.foreground).child(r.text));
-    if (r.kind === "text")
-      return h_flex().id(`r${i}`).items_start().gap(8).py(4)
-        .child(gutter("", t.dim))
-        .child(div().flex_1().min_w(0).child(TextView.markdown(`md${i}`, r.text).selectable()));
-    if (r.kind === "tool") {
-      const color = r.state === "error" ? t.blocked : r.state === "running" ? t.working : t.dim;
-      const open = this.open.has(r.id);
-      return v_flex().id(`r${i}`).py(1)
-        .child(h_flex().id(`tool${i}`).gap(8).items_center().cursor_pointer().text_size(12)
-          .on_click((_e, cx) => { open ? this.open.delete(r.id) : this.open.add(r.id); cx.notify(); })
-          .child(gutter(r.state === "running" ? "…" : r.state === "error" ? "✕" : "·", color))
-          .child(div().flex_none().font_semibold().text_color(t.muted).child(r.name))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(r.summary)))
-        .when(open && Boolean(r.output), (el) => el.child(div().ml(30).mt(4).p(8).rounded(6).bg(t.raised).text_size(11.5).text_color(t.muted).child(r.output)));
+  avatar(name, t, user) {
+    return div().size(24).flex_none().rounded(12).flex().items_center().justify_center()
+      .bg(user ? t.accent : t.raised).text_color(user ? t.accent_foreground : t.muted)
+      .child(svg(icon(name)).size(13));
+  }
+
+  // Every row: a 24px gutter (an avatar, or empty) and the content column.
+  line(id, gutter, content) {
+    return h_flex().id(id).items_start().gap(12)
+      .child(gutter ?? div().w(24).flex_none())
+      .child(v_flex().flex_1().min_w(0).child(content));
+  }
+
+  tool(r, t) {
+    const asking = r.ask?.state === "pending";
+    const dot = asking || r.state === "error" ? t.blocked : r.state === "running" ? t.working : t.dim;
+    const open = this.open.has(r.id);
+    return v_flex().id(`tool-${r.id}`)
+      .child(h_flex().id(`tool-line-${r.id}`).h(24).gap(8).items_center().cursor_pointer().text_size(12)
+        .on_click((_e, cx) => this.toggle(r.id, cx))
+        .child(div().size(6).flex_none().rounded(3).bg(dot))
+        .child(div().flex_none().font_semibold().text_color(t.muted).child(r.name))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(r.summary))
+        .when(Boolean(r.ask) && !asking, (el) => el.child(div().flex_none().text_size(11)
+          .text_color(r.ask.state === "allowed" ? t.done : t.blocked).child(r.ask.state))))
+      .when(open && Boolean(r.output), (el) => el.child(div().ml(14).mb(4).p(8).rounded(6).bg(t.raised)
+        .font_family("monospace").text_size(11.5).text_color(t.muted).child(r.output)))
+      .when(asking, (el) => el.child(v_flex().ml(14).my(6).p(10).gap(8).rounded(8)
+        .border_1().border_color(t.blocked).bg(t.raised)
+        .child(div().text_size(12.5).text_color(t.foreground).child(`Allow ${r.name}?`))
+        .child(div().text_size(12).text_color(t.muted).child(r.summary))
+        .child(h_flex().gap(6)
+          .child(this.button(`allow-${r.id}`, "Allow", t, true, (cx) => this.post({ type: "answer", id: r.ask.id, allow: true }, cx)))
+          .child(this.button(`deny-${r.id}`, "Deny", t, false, (cx) => this.post({ type: "answer", id: r.ask.id, allow: false }, cx))))));
+  }
+
+  // A finished run of 2+ tools folds into one line, like Kodr's "Worked for" row.
+  tools(group, t) {
+    const list = () => v_flex().children(group.map((r) => this.tool(r, t)));
+    const settled = group.every((r) => r.state !== "running" && r.ask?.state !== "pending");
+    if (!settled || group.length < 2) return list();
+    const key = `g-${group[0].id}`, open = this.open.has(key);
+    const counts = new Map();
+    for (const r of group) counts.set(r.name, (counts.get(r.name) ?? 0) + 1);
+    const label = [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(" · ");
+    const failed = group.filter((r) => r.state === "error").length;
+    const fold = h_flex().id(key).h(24).gap(6).items_center().cursor_pointer().text_size(12)
+      .text_color(t.dim).on_click((_e, cx) => this.toggle(key, cx))
+      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12))
+      .child(div().min_w(0).truncate().child(`${group.length} tools · ${label}`))
+      .when(failed > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${failed} failed`)));
+    return open ? v_flex().child(fold).child(list()) : fold;
+  }
+
+  end(r, t) {
+    const stat = (r.stat || "")
+      .replace(/(\d+) files? changed/, (_m, n) => `${n} file${n === "1" ? "" : "s"}`)
+      .replace(/, (\d+) insertions?\(\+\)/, " +$1")
+      .replace(/, (\d+) deletions?\(-\)/, " −$1");
+    const parts = [`${r.error ? "Stopped" : "Done"} in ${(r.ms / 1000).toFixed(1)}s`, stat, r.checkpoint?.slice(0, 7)];
+    return div().h(22).flex().items_center().text_size(11.5).text_color(r.error ? t.blocked : t.dim)
+      .child(parts.filter(Boolean).join(" · "));
+  }
+
+  items(rows, t) {
+    const out = [];
+    let speaker = null;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.kind === "user") {
+        speaker = "user";
+        out.push(div().id(`su${i}`).h(16));
+        out.push(this.line(`u${i}`, this.avatar("user", t, true), div().pt(2).text_color(t.foreground).child(r.text)));
+        out.push(div().id(`sa${i}`).h(10));
+        continue;
+      }
+      const gutter = speaker === "agent" ? null : this.avatar("bot", t, false);
+      speaker = "agent";
+      if (r.kind === "text") {
+        const md = TextView.markdown(`md${i}`, r.streaming ? `${r.text} ▍` : r.text).selectable();
+        out.push(this.line(`t${i}`, gutter, v_flex().pt(2).pb(4).child(md)));
+      } else if (r.kind === "tool") {
+        const group = [r];
+        while (rows[i + 1]?.kind === "tool") group.push(rows[++i]);
+        out.push(this.line(`g${i}`, gutter, this.tools(group, t)));
+      } else if (r.kind === "end") out.push(this.line(`e${i}`, gutter, this.end(r, t)));
     }
-    if (r.kind === "ask") {
-      const pending = r.state === "pending";
-      return v_flex().id(`r${i}`).my(8).ml(30).p(10).gap(8).rounded(8).border_1()
-        .border_color(pending ? t.blocked : t.border).bg(t.raised)
-        .child(div().text_size(12).text_color(t.muted).child(`${r.tool} wants to run`))
-        .child(div().text_size(12.5).text_color(t.foreground).child(r.summary))
-        .child(pending
-          ? h_flex().gap(6)
-              .child(this.button(`allow${i}`, "Allow", t.foreground, t, (cx) => this.post({ type: "answer", id: r.id, allow: true }, cx)))
-              .child(this.button(`deny${i}`, "Deny", t.muted, t, (cx) => this.post({ type: "answer", id: r.id, allow: false }, cx)))
-          : div().text_size(12).text_color(r.state === "allowed" ? t.done : t.dim).child(r.state === "allowed" ? "Allowed" : "Denied"));
-    }
-    if (r.kind === "end")
-      return div().id(`r${i}`).pl(30).py(6).text_size(11.5).text_color(r.error ? t.blocked : t.dim)
-        .child(`${r.error ? "Stopped" : "Done"} in ${(r.ms / 1000).toFixed(1)}s${r.cost != null ? ` · $${r.cost.toFixed(3)}` : ""}`);
-    return div().id(`r${i}`);
+    return out;
   }
 
   render(cx) {
     const t = theme(), v = this.view;
     const status = v?.status ?? "idle";
+    const items = v ? this.items(v.rows, t) : [];
+    items.push(div().id("bottom").h(12));
+    if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
     return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(40).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().h(40).flex_none().px(16).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().size(7).rounded(4).bg(t[status] ?? t.idle))
-        .child(div().font_semibold().child("Chat"))
+        .child(div().font_semibold().child(v ? v.cwd.split(/[\\/]/).pop() : "Chat"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim)
-          .child(v ? `${v.cwd.split(/[\\/]/).pop()} · ${this.target}` : "")))
+          .child(v ? [v.model, this.target].filter(Boolean).join(" · ") : "")))
       .child(v
-        ? v_flex().id("kodr-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(14).pb(12)
-            .children(v.rows.map((r, i) => this.row(r, i, t)))
-        : v_flex().flex_1().p(16).gap(6).text_color(t.dim).text_size(12.5)
-            .child("Focus a kodr-agent terminal to see its chat here.")
-            .child("Start one with: herdr-app do terminal.open --argv '[\"node\",\"<kodr-herdr>/sidecar/kodr-agent.mjs\"]' --place right"))
-      .when(Boolean(v), (el) => el.child(h_flex().flex_none().p(10).gap(8).border_t(1).border_color(t.border)
+        ? v_flex().id("kodr-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(16).children(items)
+        : v_flex().flex_1().p(16).text_color(t.dim).text_size(12.5).child("Focus a kodr-agent terminal to see its chat here."))
+      .when(Boolean(v), (el) => el.child(h_flex().flex_none().px(16).py(10).gap(8).items_center().border_t(1).border_color(t.border)
         .child(Input.new(this.input).flex_1().h(34).px(10).rounded(8).border_1().border_color(t.input).bg(t.surface).text_size(13))
         .when(status === "working" || status === "blocked", (el) =>
-          el.child(this.button("stop", "Stop", t.muted, t, (cx) => this.post({ type: "interrupt" }, cx))))));
+          el.child(this.button("stop", "Stop", t, false, (cx) => this.post({ type: "interrupt" }, cx))))));
   }
 }
