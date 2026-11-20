@@ -66,8 +66,15 @@ export default class KodrChat extends View {
       this.tick(cx);
     });
     cx.timer.every(1000, (cx) => this.tick(cx));
-    // "kodr-chat.modes" (a key, or herdr-app do) opens the permission menu.
-    cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); } } });
+    // Keys (or herdr-app do): "kodr-chat.modes" opens the permission menu; "kodr-chat.mode-plan"
+    // (mode-manual, -acceptEdits, -auto, -bypass) switches straight to that mode.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        if (c === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); }
+        else if (c.startsWith("mode-") && modeOf(c.slice(5))) this.setMode(c.slice(5), cx);
+      }
+    });
   }
 
   status() {

@@ -10,7 +10,7 @@ review queue. Node only; Windows and macOS.
 - In a Claude (Kodr) pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`).
 - The chat: `/` commands, `$` skills, `@` files, paste an image, drop a file. Claude's questions,
   plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
-  (`kodr-chat.modes`) switches Ask, Accept edits, Auto, Plan and Bypass.
+  (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass.
 - Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).
