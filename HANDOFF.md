@@ -26,3 +26,9 @@ The chat view's methods share `this` with its state: a state field named like a 
 
 ## Leftovers
 Test dirs `~/.kodr-herdr/t/{tgallery,tgallery2,tempty,t1f,tyap}` and the "yap demo" tab can go.
+
+## Worth borrowing from Herdr Zoo (github.com/mysteriousHerb/herdr-zoo, mods/claude-chat/main.js)
+- Fork from any message: `fork`/`cutCopy` truncate the jsonl under a new session id; whole-session fork via `--resume --fork-session`.
+- Live sub-agent cards per Task call (`readSubs`, reads `subagents/*.jsonl`).
+- Queued rows with Send now / Cancel, reconciled from the transcript's `queue-operation` lines (`queueOp`, `requeue`).
+- In-chat search (`findBar`, `markMarkdown`). Context fill from usage incl. `compactMetadata.postTokens` (`ingest`).
