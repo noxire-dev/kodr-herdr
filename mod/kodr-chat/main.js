@@ -4,7 +4,7 @@
 // Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputState } from "gpui-base";
-import { focused, props, home, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, theme, settings, window, nextCommand } from "herdr";
+import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, theme, settings, window, nextCommand } from "herdr";
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 
 const root = () => `${home()}/.kodr-herdr`;
@@ -44,7 +44,7 @@ export default class KodrChat extends View {
     this.error = null;
     this.open = new Set();
     this.ticks = 0;
-    this.images = 0;
+    this.images = []; // pasted images now in Claude's input: { path } for the preview
     this.menu = null; // { kind: "/" | "$" | "@", start, end, items, index }
     this.modeMenu = false;
     this.modeBusy = null; // the mode being switched to
@@ -212,12 +212,25 @@ export default class KodrChat extends View {
   }
 
   // Claude reads a pasted image from the clipboard itself: forward the paste to its terminal.
+  // A copy is kept for the preview: mods draw images only from herdr's folder. (Windows reads the
+  // clipboard with PowerShell; elsewhere the preview is a plain chip.)
   pasteImage(cx) {
     const t = this.target;
     if (!t) return;
-    this.images++;
+    const win = window()?.platform === "windows";
+    const rel = `data/kodr-chat/img/paste-${Date.now()}.png`;
+    const shot = { path: null };
+    this.images.push(shot);
     cx.notify();
-    cx.spawn(async () => { await hc(["keys", t, window()?.platform === "windows" ? "alt+v" : "ctrl+v"]); });
+    cx.spawn(async (cx) => {
+      if (win) {
+        const file = `${appHome()}/${rel}`.replace(/\//g, "\\");
+        const ps = `Add-Type -AssemblyName System.Windows.Forms; $i = [Windows.Forms.Clipboard]::GetImage(); if ($i) { New-Item -ItemType Directory -Force -Path (Split-Path '${file}') | Out-Null; $i.Save('${file}', [Drawing.Imaging.ImageFormat]::Png); 'ok' }`;
+        const r = await exec("powershell", ["-NoProfile", "-STA", "-Command", ps]).catch(() => null);
+        if (r?.stdout.includes("ok")) { shot.path = rel; cx.notify(); }
+      }
+      await hc(["keys", t, win ? "alt+v" : "ctrl+v"]);
+    });
   }
 
   drop(paths, cx) {
@@ -241,12 +254,12 @@ export default class KodrChat extends View {
   // now: stop the turn first, so Claude takes the message at once (Ctrl+Enter).
   send(cx, now = false) {
     const text = this.skills(this.input.value().trim()), t = this.target;
-    if (!t || (!text && !this.images)) return;
+    if (!t || (!text && !this.images.length)) return;
     const busy = this.status() === "working";
     this.input.set_value("");
     this.menu = null;
     if (text) this.pending.push({ text, at: Date.now(), queued: busy && !now });
-    this.images = 0;
+    this.images = [];
     this.stick = true;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -541,11 +554,13 @@ export default class KodrChat extends View {
         .text_size(12).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))
       .child(v_flex().id("composer").rounded(4).border_1().border_color(t.border).bg(t.chrome)
-        .when(this.images > 0, (el) => el.child(h_flex().px(10).pt(8).gap(6)
-          .child(h_flex().h(22).px(8).gap(6).items_center().rounded(3).border_1().border_color(t.border).text_size(11.5).text_color(t.muted)
-            .child(svg(icon("image")).size(12))
-            .child(`${this.images} image${this.images > 1 ? "s" : ""} in Claude's input`)
-            .child(div().id("img-x").cursor_pointer().on_click((_e, cx) => { this.images = 0; cx.notify(); }).child(svg(icon("x")).size(11))))))
+        // Pasted images, before sending: a thumbnail each (a chip while the copy is still being made).
+        .when(this.images.length > 0, (el) => el.child(h_flex().px(10).pt(10).gap(8).items_end()
+          .children(this.images.map((im, k) => im.path
+            ? image(im.path).id(`pi${k}`).h(64).max_w(160).rounded(3).border_1().border_color(t.border)
+            : h_flex().id(`pi${k}`).h(64).w(88).items_center().justify_center().rounded(3).border_1().border_color(t.border).text_color(t.dim)
+                .child(svg(icon("image")).size(16))))
+          .child(div().pb(2).text_size(11.5).text_color(t.dim).child(`In Claude's input · sent with your message`))))
         .child(div().id("editor").px(12).pt(10).pb(4).on_key_down((e, cx) => this.onKey(e, cx)).on_modifiers_changed((e) => { this.mods = e.modifiers; })
           .child(Textarea.new(this.input).w_full().text_size(13).text_color(t.foreground)))
         .child(h_flex().h(36).px(6).gap(2).items_center()
