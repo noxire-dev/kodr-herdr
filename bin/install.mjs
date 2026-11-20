@@ -18,6 +18,7 @@ function which(cmd) {
     return execFileSync(process.platform === "win32" ? "where" : "which", [cmd], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/)[0].trim();
   } catch { return null; }
 }
+const herdrApp = which("herdr-app") ?? (process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "herdr-app", "herdr-app.exe")) ?? "herdr-app";
 const hc = which("hc") ?? (process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "herdr-core", "hc.exe")) ?? "hc";
 
 const hook = (event, timeout) => ({ type: "command", command: `"${node}" "${root}/hooks/kodr-hook.mjs" ${event}`, timeout });
@@ -32,13 +33,15 @@ const settings = {
 
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(settings, null, 2));
-fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node }, null, 2));
-for (const mod of ["kodr-chat", "kodr-review"]) {
+fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/") }, null, 2));
+for (const mod of ["kodr-chat", "kodr-review", "kodr-pane"]) {
   const to = path.join(app, "mods", mod);
   fs.rmSync(to, { recursive: true, force: true });
   fs.cpSync(path.join(root, "mod", mod), to, { recursive: true });
 }
 fs.cpSync(path.join(root, "herdr", "themes", "kodr-zed.json"), path.join(app, "themes", "kodr-zed.json"));
+// The kodr layout is Kodr's own (main stays the person's): replaced on every install.
+fs.cpSync(path.join(root, "herdr", "layout-kodr.json"), path.join(app, "layouts", "kodr.json"));
 
 const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/")];
 console.log(`installed. Start a Kodr session in herdr:\n  herdr-app do tab.new '${JSON.stringify({ name: "claude", argv: launch })}'`);

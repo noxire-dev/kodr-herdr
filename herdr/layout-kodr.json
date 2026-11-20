@@ -98,7 +98,7 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "kodr-pane"
                     },
                     "reveal": "always",
                     "height": 30,
@@ -114,7 +114,8 @@
                     "color": "border"
                   },
                   "radius": 0,
-                  "gap": 0
+                  "gap": 0,
+                  "lone": true
                 }
               }
             },

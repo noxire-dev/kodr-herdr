@@ -3,7 +3,7 @@
 // answer the PermissionRequest hook. The terminal stays fully usable alongside.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { focused, home, readTextFile, writeTextFile, exec, hc, agents, theme } from "herdr";
+import { focused, props, home, readTextFile, writeTextFile, exec, hc, agents, theme } from "herdr";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -35,11 +35,13 @@ export default class KodrChat extends View {
   // (focus moves to this pane while you type). Refreshes every second while the agent works.
   tick(cx) {
     if (!this.config) return;
-    const t = focused()?.terminal;
+    // Opened by the pane header's switch, a chat shows its own agent; otherwise it follows focus.
+    const t = props()?.terminal ?? focused()?.terminal;
     this.ticks++;
     if (t && t !== this.target) {
       cx.spawn(async (cx) => {
-        if (!(await readTextFile(`${termDir(t)}/session.json`).catch(() => null)) || focused()?.terminal !== t) return;
+        if (!(await readTextFile(`${termDir(t)}/session.json`).catch(() => null))) return;
+        if (!props()?.terminal && focused()?.terminal !== t) return;
         this.target = t;
         this.view = null;
         this.refresh(cx);
@@ -203,11 +205,11 @@ export default class KodrChat extends View {
     items.push(div().id("bottom").h(12));
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
     return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(32).flex_none().px(16).gap(8).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+      .when(!props()?.terminal, (el) => el.child(h_flex().h(32).flex_none().px(16).gap(8).items_center().bg(t.chrome).border_b(1).border_color(t.border)
         .child(div().size(6).rounded(1).bg(t[status] ?? t.idle))
         .child(div().font_semibold().child(v ? v.cwd.split(/[\\/]/).pop() : "Chat"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim)
-          .child(v ? [v.model, this.target].filter(Boolean).join(" · ") : "")))
+          .child(v ? [v.model, this.target].filter(Boolean).join(" · ") : ""))))
       .child(v
         ? v_flex().id("kodr-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(16).children(items)
         : v_flex().flex_1().p(16).text_color(t.dim).text_size(12.5).child("Focus a Claude terminal started with Kodr’s settings to see its chat here."))
