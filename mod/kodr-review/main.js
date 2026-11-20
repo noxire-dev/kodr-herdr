@@ -146,6 +146,8 @@ export default class KodrReview extends View {
     if (!it || this.blockedReview(it)) return;
     this.setReviewed(it.a.address, it.v.latest.sha, cx);
     it.v.reviewed = it.v.latest.sha;
+    this.turn = null;
+    this.loadDiff(cx);
     it.rank = rank(it.a, it.v, Date.now());
     this.next(cx);
   }
