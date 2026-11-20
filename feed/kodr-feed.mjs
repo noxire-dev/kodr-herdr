@@ -2,8 +2,10 @@
 // Prints one herdr terminal's Claude session as chat rows (JSON), for the kodr-chat mod's exec.
 // Stateless: reads the transcript's tail, the turns the Stop hook recorded, and open asks.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 import { terminalDir, readJson, tailLines } from "../lib/store.mjs";
 
 const TAIL = 4 * 1024 * 1024, MAX_ROWS = 400, MAX_TEXT = 20_000, MAX_OUT = 2_000;
@@ -79,7 +81,17 @@ export function feed(t) {
   }
 
   const latest = turns.at(-1) ?? null;
-  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, model, reviewed, latest, rows: rows.slice(-MAX_ROWS) };
+  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, model, mode: mode(t), reviewed, latest, rows: rows.slice(-MAX_ROWS) };
+}
+
+// The permission mode Claude's status line shows right now (Shift+Tab cycles it).
+const MODES = [[/bypass permissions on/i, "bypass"], [/accept edits on/i, "acceptEdits"], [/plan mode on/i, "plan"]];
+function mode(t) {
+  const hc = readJson(path.join(os.homedir(), ".kodr-herdr", "config.json"), {}).hc ?? process.env.KODR_HC ?? "hc";
+  try {
+    const screen = execFileSync(hc, ["read", t], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").slice(-4).join("\n");
+    return MODES.find(([re]) => re.test(screen))?.[1] ?? "default";
+  } catch { return null; }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

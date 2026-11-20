@@ -1,9 +1,10 @@
-// Structured chat for a Claude Code terminal started with Kodr's hooks: rows come from the
-// session's transcript (feed/kodr-feed.mjs), messages go in with hc send, and permission cards
-// answer the PermissionRequest hook. The terminal stays fully usable alongside.
+// Chat view of a Claude Code terminal started with Kodr's settings, laid out like Zed's agent panel.
+// Rows come from the session's transcript (feed/kodr-feed.mjs); messages, slash commands and keys
+// go to the terminal with hc, so the terminal and the chat are two views of one session.
+// Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { focused, props, home, readTextFile, writeTextFile, exec, hc, agents, theme } from "herdr";
+import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle } from "gpui-base";
+import { focused, props, home, readTextFile, writeTextFile, exec, hc, agents, theme, settings, window } from "herdr";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -11,15 +12,37 @@ const icon = (name) => `mods/kodr-chat/${name}.svg`;
 const decision = (allow) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest",
   decision: allow ? { behavior: "allow" } : { behavior: "deny", message: "The person declined this in the chat." } } });
 
+const MODES = { default: "Default", acceptEdits: "Accept edits", plan: "Plan", bypass: "Bypass" };
+const TOOL_ICON = { Read: "file", Write: "pencil", Edit: "pencil", MultiEdit: "pencil", NotebookEdit: "pencil",
+  Bash: "terminal", PowerShell: "terminal", Grep: "search", Glob: "search", WebFetch: "globe", WebSearch: "globe",
+  Task: "agent", Agent: "agent", TodoWrite: "list", Skill: "sparkle" };
+const TOOL_VERB = { Read: "Read", Write: "Write", Edit: "Edit", MultiEdit: "Edit", Bash: "Run", PowerShell: "Run",
+  Grep: "Search", Glob: "Find", WebFetch: "Fetch", WebSearch: "Search the web", Task: "Agent", Agent: "Agent",
+  TodoWrite: "Update plan", Skill: "Skill" };
+const MAX_W = 820;
+
+// "claude-haiku-5-5" → "Haiku 5.5"
+const modelName = (m) => {
+  if (!m) return "";
+  const [fam, ...v] = m.replace(/^claude-/, "").replace(/-\d{8}$/, "").split("-");
+  return `${fam[0].toUpperCase()}${fam.slice(1)} ${v.join(".")}`.trim();
+};
+
 export default class KodrChat extends View {
   init(_props, cx) {
     this.target = null;
     this.view = null;
+    this.error = null;
     this.open = new Set();
     this.ticks = 0;
+    this.images = 0;
+    this.menu = null; // { kind: "/" | "@", start, end, items, index }
+    this.data = { commands: [], files: [] };
     this.scroll = ScrollHandle.new();
-    this.input = InputState.new({ placeholder: "Message Claude" });
-    this.input.on("submit", (_e, cx) => this.send(cx));
+    this.input = TextareaState.new({ placeholder: "Message Claude — / for commands, @ for files" });
+    this.input.set_auto_grow(1, 8);
+    this.input.on("change", (_e, cx) => this.complete(cx));
+    this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${root()}/config.json`).catch(() => null)) ?? "null");
       this.tick(cx);
@@ -31,11 +54,9 @@ export default class KodrChat extends View {
     return agents().find((a) => a.address === this.target)?.status ?? "idle";
   }
 
-  // Follows the focused terminal when it runs a Kodr session; keeps the last one otherwise
-  // (focus moves to this pane while you type). Refreshes every second while the agent works.
+  // A chat opened by the pane switch shows its own agent; otherwise it follows focus.
   tick(cx) {
     if (!this.config) return;
-    // Opened by the pane header's switch, a chat shows its own agent; otherwise it follows focus.
     const t = props()?.terminal ?? focused()?.terminal;
     this.ticks++;
     if (t && t !== this.target) {
@@ -45,11 +66,12 @@ export default class KodrChat extends View {
         this.target = t;
         this.view = null;
         this.refresh(cx);
+        this.loadCompletions(cx);
       });
       return;
     }
     const busy = ["working", "blocked"].includes(this.status());
-    if (this.target && (busy || this.dirty || this.ticks % 5 === 0)) this.refresh(cx);
+    if (this.target && (busy || this.dirty || this.ticks % 4 === 0)) this.refresh(cx);
   }
 
   refresh(cx) {
@@ -60,14 +82,117 @@ export default class KodrChat extends View {
     cx.spawn(async (cx) => {
       try {
         const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-feed.mjs`, t]);
-        const next = r.code === 0 ? JSON.parse(r.stdout) : null;
-        if (next && !next.none && this.target === t) {
-          const grew = JSON.stringify(next.rows.at(-1)) !== JSON.stringify(this.view?.rows?.at(-1)) || next.rows.length !== this.view?.rows?.length;
+        if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "the feed failed");
+        const next = JSON.parse(r.stdout);
+        if (!next.none && this.target === t) {
+          const last = JSON.stringify(next.rows.at(-1)), prev = JSON.stringify(this.view?.rows?.at(-1));
+          if (last !== prev || next.rows.length !== this.view?.rows?.length) this.stick = true;
           this.view = next;
-          if (grew) this.stick = true;
+          this.error = null;
         }
-      } catch {}
-      finally { this.loading = false; cx.notify(); }
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      } finally {
+        this.loading = false;
+        cx.notify();
+      }
+    });
+  }
+
+  loadCompletions(cx) {
+    const t = this.target;
+    cx.spawn(async (cx) => {
+      const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-complete.mjs`, t]).catch(() => null);
+      try { if (r?.code === 0 && this.target === t) this.data = JSON.parse(r.stdout); } catch {}
+      cx.notify();
+    });
+  }
+
+  // The / or @ word under the cursor opens a menu of commands or files. A / only counts at the start.
+  complete(cx) {
+    const text = this.input.value(), at = this.input.selected_range().start;
+    const before = text.slice(0, at), m = /(^|\s)([/@])([^\s]*)$/.exec(before);
+    if (!m || (m[2] === "/" && before.trim() !== m[2] + m[3])) { this.menu = null; cx.notify(); return; }
+    const q = m[3].toLowerCase(), kind = m[2];
+    const pool = kind === "/" ? this.data.commands.map((c) => ({ label: c.name, desc: c.desc, tag: c.kind }))
+      : this.data.files.map((f) => ({ label: f, desc: "", tag: "" }));
+    const starts = [], has = [];
+    for (const it of pool) {
+      const l = it.label.toLowerCase(), base = kind === "@" ? l.split("/").pop() : l;
+      if (base.startsWith(q) || l.startsWith(q)) starts.push(it);
+      else if (has.length < 8 && l.includes(q)) has.push(it);
+      if (starts.length >= 8) break;
+    }
+    const items = [...starts, ...has].slice(0, 8);
+    this.menu = items.length ? { kind, start: at - m[3].length - 1, end: at, items, index: 0 } : null;
+    cx.notify();
+  }
+
+  accept(cx) {
+    const { kind, start, end, items, index } = this.menu;
+    const text = this.input.value(), insert = `${kind}${items[index].label} `;
+    this.input.set_value(text.slice(0, start) + insert + text.slice(end));
+    const caret = start + insert.length;
+    this.input.set_selected_range({ start: caret, end: caret });
+    this.menu = null;
+    cx.notify();
+  }
+
+  insert(text, cx) {
+    const v = this.input.value(), at = this.input.selected_range().start;
+    const pad = at > 0 && !/\s$/.test(v.slice(0, at)) ? " " : "";
+    this.input.set_value(v.slice(0, at) + pad + text + v.slice(at));
+    const caret = at + pad.length + text.length;
+    this.input.set_selected_range({ start: caret, end: caret });
+    this.input.focus();
+    this.complete(cx);
+  }
+
+  onKey(e, cx) {
+    const k = e.keystroke;
+    if (this.menu) {
+      if (k === "up" || k === "down") {
+        const n = this.menu.items.length;
+        this.menu.index = (this.menu.index + (k === "up" ? n - 1 : 1)) % n;
+        cx.stop_propagation(); cx.notify(); return;
+      }
+      if (k === "tab" || k === "enter") { this.accept(cx); cx.stop_propagation(); return; }
+      if (k === "escape") { this.menu = null; cx.stop_propagation(); cx.notify(); return; }
+    }
+    if (k === "enter") { this.send(cx); cx.stop_propagation(); }
+  }
+
+  // Claude reads a pasted image from the clipboard itself: forward the paste to its terminal.
+  pasteImage(cx) {
+    const t = this.target;
+    if (!t) return;
+    this.images++;
+    cx.notify();
+    cx.spawn(async () => { await hc(["keys", t, window()?.platform === "windows" ? "alt+v" : "ctrl+v"]); });
+  }
+
+  drop(paths, cx) {
+    const cwd = (this.view?.cwd ?? "").replace(/\\/g, "/").toLowerCase();
+    const refs = paths.map((p) => {
+      const f = p.replace(/\\/g, "/");
+      const rel = cwd && f.toLowerCase().startsWith(cwd + "/") ? f.slice(cwd.length + 1) : f;
+      return `@${/\s/.test(rel) ? `"${rel}"` : rel}`;
+    });
+    this.insert(refs.join(" ") + " ", cx);
+  }
+
+  send(cx) {
+    const text = this.input.value().trim(), t = this.target;
+    if (!t || (!text && !this.images)) return;
+    this.input.set_value("");
+    this.menu = null;
+    this.images = 0;
+    this.stick = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      await (text ? hc(["send", t, text]) : hc(["keys", t, "enter"]));
+      this.dirty = true;
+      cx.notify();
     });
   }
 
@@ -80,12 +205,9 @@ export default class KodrChat extends View {
     });
   }
 
-  send(cx) {
-    const text = this.input.value().trim();
-    if (!text || !this.target) return;
+  cycleMode(cx) {
     const t = this.target;
-    this.input.set_value("");
-    cx.spawn(async (cx) => { await hc(["send", t, text]); this.dirty = true; cx.notify(); });
+    cx.spawn(async (cx) => { await hc(["keys", t, "shift+tab"]); this.dirty = true; cx.notify(); });
   }
 
   interrupt(cx) {
@@ -99,123 +221,165 @@ export default class KodrChat extends View {
     cx.notify();
   }
 
-  button(id, label, t, primary, onClick) {
-    return div().id(id).px(10).h(24).flex().items_center().rounded(3).cursor_pointer().text_size(12)
-      .when(primary, (el) => el.bg(t.solid).text_color(t.solid_foreground))
-      .when(!primary, (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.bg(t.hover)))
+  // ---- drawing
+
+  iconButton(id, name, t, onClick, active = false) {
+    return div().id(id).size(24).flex().items_center().justify_center().rounded(4).cursor_pointer()
+      .text_color(active ? t.foreground : t.muted).when(active, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click((_e, cx) => onClick(cx)).child(svg(icon(name)).size(14));
+  }
+
+  button(id, label, t, kind, onClick) {
+    return div().id(id).px(10).h(24).flex().items_center().rounded(4).cursor_pointer().text_size(12)
+      .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground))
+      .when(kind !== "primary", (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
       .on_click((_e, cx) => onClick(cx)).child(label);
   }
 
-  avatar(name, t, user) {
-    return div().size(22).flex_none().rounded(4).flex().items_center().justify_center()
-      .bg(user ? t.accent : t.raised).text_color(user ? t.accent_foreground : t.muted)
-      .child(svg(icon(name)).size(12));
-  }
-
-  // Every row: a 24px gutter (an avatar, or empty) and the content column.
-  line(id, gutter, content) {
-    return h_flex().id(id).items_start().gap(12)
-      .child(gutter ?? div().w(22).flex_none())
-      .child(v_flex().flex_1().min_w(0).child(content));
+  user(r, i, t) {
+    return div().id(`u${i}`).mt(i ? 18 : 6).mb(10).px(12).py(9).rounded(4).border_1().border_color(t.border)
+      .bg(t.chrome).text_color(t.foreground).child(TextView.markdown(`um${i}`, r.text).selectable());
   }
 
   tool(r, t) {
     const asking = r.ask?.state === "pending";
-    const dot = asking || r.state === "error" ? t.blocked : r.state === "running" ? t.working : t.dim;
     const open = this.open.has(r.id);
+    const state = asking ? ["Needs you", t.blocked] : r.state === "running" ? ["Running", t.working]
+      : r.state === "error" ? ["Failed", t.blocked] : null;
+    const mono = settings().font_family ?? "monospace";
     return v_flex().id(`tool-${r.id}`)
-      .child(h_flex().id(`tool-line-${r.id}`).h(24).gap(8).items_center().cursor_pointer().text_size(12)
-        .on_click((_e, cx) => this.toggle(r.id, cx))
-        .child(div().size(6).flex_none().rounded(1).bg(dot))
-        .child(div().flex_none().font_semibold().text_color(t.muted).child(r.name))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(r.summary))
-        .when(Boolean(r.ask) && !asking, (el) => el.child(div().flex_none().text_size(11)
-          .text_color(r.ask.state === "allowed" ? t.done : t.blocked).child(r.ask.state))))
-      .when(open && Boolean(r.output), (el) => el.child(div().ml(14).mb(4).p(8).rounded(3).bg(t.chrome).border_1().border_color(t.border)
-        .font_family("monospace").text_size(11.5).text_color(t.muted).child(r.output)))
-      .when(asking, (el) => el.child(v_flex().ml(14).my(6).p(10).gap(8).rounded(4)
-        .border_1().border_color(t.blocked).bg(t.chrome)
-        .child(div().text_size(12.5).text_color(t.foreground).child(`Allow ${r.name}?`))
-        .child(div().text_size(12).text_color(t.muted).child(r.summary))
-        .child(h_flex().gap(6)
-          .child(this.button(`allow-${r.id}`, "Allow", t, true, (cx) => this.answer(r.ask.id, true, cx)))
-          .child(this.button(`deny-${r.id}`, "Deny", t, false, (cx) => this.answer(r.ask.id, false, cx))))));
+      .child(h_flex().id(`tl-${r.id}`).h(26).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(12.5)
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(r.id, cx))
+        .child(svg(icon(TOOL_ICON[r.name] ?? "tool")).size(14).flex_none().text_color(t.dim))
+        .child(div().flex_none().text_color(t.muted).child(TOOL_VERB[r.name] ?? r.name))
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.dim).child(r.summary))
+        .when(Boolean(state), (el) => el.child(div().flex_none().text_size(11.5).text_color(state[1]).child(state[0])))
+        .when(!state && r.state === "ok", (el) => el.child(svg(icon("check")).size(13).flex_none().text_color(t.dim)))
+        .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
+      .when(open, (el) => el.child(v_flex().ml(26).mb(6).rounded(4).border_1().border_color(t.border).overflow_hidden()
+        .child(div().px(10).py(6).bg(t.chrome).border_b(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.muted).child(r.summary))
+        .child(div().px(10).py(8).font_family(mono).text_size(12).text_color(r.state === "error" ? t.blocked : t.muted)
+          .child(r.output || (r.state === "running" ? "Running…" : "No output")))))
+      .when(asking, (el) => el.child(v_flex().ml(26).my(6).rounded(4).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
+        .child(h_flex().px(12).py(9).gap(8).items_center()
+          .child(svg(icon("shield")).size(14).flex_none().text_color(t.blocked))
+          .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`)))
+        .child(div().px(12).pb(10).font_family(mono).text_size(12).text_color(t.muted).child(r.summary))
+        .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.border)
+          .child(this.button(`allow-${r.id}`, "Allow", t, "primary", (cx) => this.answer(r.ask.id, true, cx)))
+          .child(this.button(`deny-${r.id}`, "Deny", t, "plain", (cx) => this.answer(r.ask.id, false, cx)))
+          .child(div().flex_1())
+          .child(div().text_size(11.5).text_color(t.dim).child("or answer in the terminal")))));
   }
 
-  // A finished run of 2+ tools folds into one line, like Kodr's "Worked for" row.
+  // Three or more finished tools in a row fold into one line.
   tools(group, t) {
     const list = () => v_flex().children(group.map((r) => this.tool(r, t)));
     const settled = group.every((r) => r.state !== "running" && r.ask?.state !== "pending");
-    if (!settled || group.length < 2) return list();
+    if (!settled || group.length < 3) return list();
     const key = `g-${group[0].id}`, open = this.open.has(key);
-    const counts = new Map();
-    for (const r of group) counts.set(r.name, (counts.get(r.name) ?? 0) + 1);
-    const label = [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n)).join(" · ");
     const failed = group.filter((r) => r.state === "error").length;
-    const fold = h_flex().id(key).h(24).gap(6).items_center().cursor_pointer().text_size(12)
-      .text_color(t.dim).on_click((_e, cx) => this.toggle(key, cx))
-      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12))
-      .child(div().min_w(0).truncate().child(`${group.length} tools · ${label}`))
-      .when(failed > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${failed} failed`)));
+    const fold = h_flex().id(key).h(26).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(12.5)
+      .text_color(t.dim).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
+      .child(svg(icon("tool")).size(14).flex_none())
+      .child(div().flex_1().child(`${group.length} tool calls`))
+      .when(failed > 0, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(`${failed} failed`)))
+      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
     return open ? v_flex().child(fold).child(list()) : fold;
   }
 
-  end(r, t) {
+  end(r, i, t) {
     const stat = (r.stat || "")
       .replace(/(\d+) files? changed/, (_m, n) => `${n} file${n === "1" ? "" : "s"}`)
-      .replace(/, (\d+) insertions?\(\+\)/, " +$1")
-      .replace(/, (\d+) deletions?\(-\)/, " −$1");
-    const parts = [r.ms != null ? `Done in ${(r.ms / 1000).toFixed(1)}s` : "Done", stat, r.checkpoint?.slice(0, 7)];
+      .replace(/, (\d+) insertions?\(\+\)/, " +$1").replace(/, (\d+) deletions?\(-\)/, " −$1");
     const checks = { running: ["checks running", t.working], pass: ["checks pass", t.done], fail: ["checks failed", t.blocked] }[r.checks];
-    return h_flex().h(22).gap(6).items_center().text_size(11.5).text_color(r.error ? t.blocked : t.dim)
-      .child(parts.filter(Boolean).join(" · "))
+    const parts = [r.ms != null ? `${(r.ms / 1000).toFixed(1)}s` : null, stat, r.checkpoint?.slice(0, 7)].filter(Boolean);
+    if (!parts.length && !checks) return div().id(`e${i}`).h(10);
+    return h_flex().id(`e${i}`).h(22).mt(4).gap(6).items_center().text_size(11.5).text_color(t.dim)
+      .child(parts.join(" · "))
       .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(`· ${checks[0]}`)));
   }
 
-  items(rows, t) {
+  rows(rows, t) {
     const out = [];
-    let speaker = null;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      if (r.kind === "user") {
-        speaker = "user";
-        out.push(div().id(`su${i}`).h(16));
-        out.push(this.line(`u${i}`, this.avatar("user", t, true), div().pt(2).text_color(t.foreground).child(r.text)));
-        out.push(div().id(`sa${i}`).h(10));
-        continue;
-      }
-      const gutter = speaker === "agent" ? null : this.avatar("bot", t, false);
-      speaker = "agent";
-      if (r.kind === "text") {
-        const md = TextView.markdown(`md${i}`, r.streaming ? `${r.text} ▍` : r.text).selectable();
-        out.push(this.line(`t${i}`, gutter, v_flex().pt(2).pb(4).child(md)));
-      } else if (r.kind === "tool") {
+      if (r.kind === "user") out.push(this.user(r, i, t));
+      else if (r.kind === "text") out.push(div().id(`t${i}`).py(4).text_color(t.foreground).child(TextView.markdown(`md${i}`, r.text).selectable()));
+      else if (r.kind === "tool") {
         const group = [r];
         while (rows[i + 1]?.kind === "tool") group.push(rows[++i]);
-        out.push(this.line(`g${i}`, gutter, this.tools(group, t)));
-      } else if (r.kind === "end") out.push(this.line(`e${i}`, gutter, this.end(r, t)));
+        out.push(div().id(`g${i}`).py(2).child(this.tools(group, t)));
+      } else if (r.kind === "end") out.push(this.end(r, i, t));
     }
     return out;
+  }
+
+  menuView(t) {
+    const { kind, items, index } = this.menu;
+    return v_flex().id("menu").mb(6).py(4).rounded(4).border_1().border_color(t.border).bg(t.popover)
+      .children(items.map((it, i) => h_flex().id(`mi${i}`).h(28).px(10).gap(10).items_center().cursor_pointer()
+        .when(i === index, (el) => el.bg(t.selected))
+        .on_click((_e, cx) => { this.menu.index = i; this.accept(cx); })
+        .child(svg(icon(kind === "/" ? (it.tag === "skill" ? "sparkle" : "slash") : "file")).size(13).flex_none().text_color(t.dim))
+        .child(div().flex_none().max_w(320).truncate().text_size(12.5).text_color(t.foreground).child(kind === "/" ? `/${it.label}` : it.label))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(it.desc))
+        .when(Boolean(it.tag) && it.tag !== "skill", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(it.tag)))));
+  }
+
+  composer(t, status) {
+    const busy = status === "working" || status === "blocked";
+    const mode = this.view?.mode;
+    return v_flex().w_full().max_w(MAX_W)
+      .when(Boolean(this.menu), (el) => el.child(this.menuView(t)))
+      .child(v_flex().id("composer").rounded(4).border_1().border_color(t.border).bg(t.chrome)
+        .when(this.images > 0, (el) => el.child(h_flex().px(10).pt(8).gap(6)
+          .child(h_flex().h(22).px(8).gap(6).items_center().rounded(3).border_1().border_color(t.border).text_size(11.5).text_color(t.muted)
+            .child(svg(icon("image")).size(12))
+            .child(`${this.images} image${this.images > 1 ? "s" : ""} in Claude's input`)
+            .child(div().id("img-x").cursor_pointer().on_click((_e, cx) => { this.images = 0; cx.notify(); }).child(svg(icon("x")).size(11))))))
+        .child(div().id("editor").px(12).pt(10).pb(4).on_key_down((e, cx) => this.onKey(e, cx))
+          .child(Textarea.new(this.input).w_full().text_size(13).text_color(t.foreground)))
+        .child(h_flex().h(36).px(6).gap(2).items_center()
+          .child(this.iconButton("at", "at", t, (cx) => this.insert("@", cx)))
+          .child(this.iconButton("slash", "slash", t, (cx) => this.insert("/", cx)))
+          .when(Boolean(mode), (el) => el.child(div().id("mode").ml(4).px(8).h(24).flex().gap(6).items_center().rounded(4).cursor_pointer()
+            .text_size(12).text_color(mode === "bypass" ? t.blocked : mode === "default" ? t.muted : t.foreground)
+            .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.cycleMode(cx))
+            .child(svg(icon("shield")).size(13))
+            .child(MODES[mode] ?? mode)))
+          .child(div().flex_1())
+          .child(div().id("model").px(8).h(24).flex().items_center().rounded(4).cursor_pointer().text_size(12).text_color(t.dim)
+            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.insert("/model ", cx))
+            .child(modelName(this.view?.model)))
+          .child(busy
+            ? this.iconButton("stop", "stop", t, (cx) => this.interrupt(cx), true)
+            : div().id("send").size(24).flex().items_center().justify_center().rounded(4).cursor_pointer()
+                .bg(t.solid).text_color(t.solid_foreground).on_click((_e, cx) => this.send(cx))
+                .child(svg(icon("send")).size(14)))));
   }
 
   render(cx) {
     const t = theme(), v = this.view;
     const status = v ? this.status() : "idle";
-    const items = v ? this.items(v.rows, t) : [];
-    items.push(div().id("bottom").h(12));
+    if (!v) {
+      return v_flex().id("kodr-chat").size_full().items_center().justify_center().bg(t.background).text_color(t.dim).text_size(12.5)
+        .child(this.error ? `Couldn't read this session: ${this.error}` : this.target ? "Loading the conversation…" : "Open a Claude terminal started with Kodr to see its chat.");
+    }
+    const items = this.rows(v.rows, t);
+    if (!items.length) items.push(v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(12.5)
+      .child(div().text_size(14).text_color(t.muted).child("Ask Claude anything"))
+      .child("/ for commands and skills · @ to mention a file · paste an image"));
+    if (status === "working") items.push(h_flex().id("working").h(26).gap(8).items_center().px(4).text_size(12.5).text_color(t.working)
+      .child(div().size(6).rounded(1).bg(t.working)).child("Working…"));
+    items.push(div().id("bottom").h(16));
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
     return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
-      .when(!props()?.terminal, (el) => el.child(h_flex().h(32).flex_none().px(16).gap(8).items_center().bg(t.chrome).border_b(1).border_color(t.border)
-        .child(div().size(6).rounded(1).bg(t[status] ?? t.idle))
-        .child(div().font_semibold().child(v ? v.cwd.split(/[\\/]/).pop() : "Chat"))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(t.dim)
-          .child(v ? [v.model, this.target].filter(Boolean).join(" · ") : ""))))
-      .child(v
-        ? v_flex().id("kodr-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(16).children(items)
-        : v_flex().flex_1().p(16).text_color(t.dim).text_size(12.5).child("Focus a Claude terminal started with Kodr’s settings to see its chat here."))
-      .when(Boolean(v), (el) => el.child(h_flex().flex_none().px(16).py(8).gap(8).items_center().bg(t.chrome).border_t(1).border_color(t.border)
-        .child(Input.new(this.input).flex_1().h(30).px(10).rounded(3).border_1().border_color(t.border).bg(t.background).text_size(13))
-        .when(status === "working" || status === "blocked", (el) =>
-          el.child(this.button("stop", "Stop", t, false, (cx) => this.interrupt(cx))))));
+      .on_drop((e, cx) => this.drop(e.paths, cx))
+      .child(v_flex().id("thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(20).items_center()
+        .children(items.map((el, i) => div().id(`row${i}`).w_full().max_w(MAX_W).child(el))))
+      .when(Boolean(this.error), (el) => el.child(div().px(20).py(4).text_size(11.5).text_color(t.blocked).child(this.error)))
+      .child(v_flex().flex_none().px(20).pt(8).pb(14).items_center().child(this.composer(t, status)));
   }
 }

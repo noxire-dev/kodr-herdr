@@ -33,7 +33,7 @@ const settings = {
 
 fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(settings, null, 2));
-fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/") }, null, 2));
+fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/"), hc: hc.replace(/\\/g, "/") }, null, 2));
 for (const mod of ["kodr-chat", "kodr-review", "kodr-pane"]) {
   const to = path.join(app, "mods", mod);
   fs.rmSync(to, { recursive: true, force: true });
