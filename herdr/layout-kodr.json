@@ -114,8 +114,7 @@
                     "color": "border"
                   },
                   "radius": 0,
-                  "gap": 0,
-                  "lone": false
+                  "gap": 0
                 }
               }
             },
@@ -171,6 +170,7 @@
     }
   ],
   "background": "canvas",
+  "theme": "kodr-zed",
   "terminal_padding": [
     12,
     8
@@ -183,7 +183,5 @@
   "traffic_lights": [
     12,
     16
-  ],
-  "theme": "kodr-zed",
-  "ui_font_size": 13
+  ]
 }
