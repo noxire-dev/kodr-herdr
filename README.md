@@ -1,20 +1,27 @@
 # kodr-herdr
 
-Kodr on herdr: Claude Code's own terminal, with a structured chat beside it, a checkpoint per
-turn, checks Kodr runs (not the agent), and a review queue.
+Kodr on herdr: Claude Code's own terminal with a chat view you switch to in the same pane, a git
+checkpoint per turn, checks Kodr runs from the base commit (the agent can't edit them), and a
+review queue. Node only; Windows and macOS.
 
-- `hooks/kodr-hook.mjs`: Claude Code hooks, loaded only via `claude --settings ~/.kodr-herdr/claude-settings.json`.
-  SessionStart maps the herdr terminal to its session; PermissionRequest puts the ask on the chat card
-  (the terminal prompt still works); Stop checkpoints to `refs/kodr/checkpoints/<session>/<n>` and runs
-  `.kodr/checks.json` from the session's base commit in a temp worktree (`hooks/kodr-verify.mjs`).
-- `feed/kodr-feed.mjs`: the transcript's tail as chat rows, for the mod.
-- `mod/kodr-chat`: the chat pane. `mod/kodr-review`: the review queue (sets herdr's agent order).
-- `herdr/themes/kodr-zed.json`, `herdr/layout-kodr.json`: the Zed-style look.
+## Use
+- `node bin/install.mjs` installs the mods, the Zed-style theme and the `kodr` layout into herdr,
+  and adds **Claude (Kodr)** to herdr's new-agent menu (`+`).
+- In a Claude (Kodr) pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`).
+- The chat: `/` commands, `$` skills, `@` files, paste an image, drop a file. Claude's questions,
+  plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
+  (`kodr-chat.modes`) switches Ask, Accept edits, Auto, Plan and Bypass.
+- Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
+  commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
+  (`kodr-review.next`, `kodr-review.reviewed`).
 
-Install: `node bin/install.mjs`, then start a session:
-`herdr-app do tab.new '{"name":"claude","argv":["claude","--settings","~/.kodr-herdr/claude-settings.json","--allow-dangerously-skip-permissions"]}'`
-and open the review with `herdr-app do tab.new '{"name":"Review","mod":"kodr-review"}'`.
+`.kodr/checks.json`: `{ "setup": "npm ci", "checks": [{ "name": "test", "run": "npm test" }] }`.
+Bypass is offered (the session starts with `--allow-dangerously-skip-permissions`) but never the default.
 
-Bypass is in the mode menu only because of --allow-dangerously-skip-permissions; it is never the default.
+## Pieces
+- `hooks/kodr-hook.mjs`: SessionStart, PermissionRequest and Stop hooks, loaded only via
+  `claude --settings ~/.kodr-herdr/claude-settings.json`. `kodr-verify.mjs` runs checks detached.
+- `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
+- `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`; `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`.

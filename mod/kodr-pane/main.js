@@ -144,7 +144,7 @@ export default class KodrPane extends View {
     const chat = p.mod === CHAT;
     const agent = chat ? agentOf(p.pane) : null;
     const prog = agent?.program ?? p.program;
-    const name = chat && !agent ? "Chat" : ((prog?.agent || prog?.shell) && prog.name) || (agent?.title ?? p.title) || prog?.name || "shell";
+    const name = chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : ((prog?.agent || prog?.shell) && prog.name) || (agent?.title ?? p.title) || prog?.name || "shell";
     const st = agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
     const cwd = agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
     const pic = icon(prog, 14, t.dim);

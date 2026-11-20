@@ -5,7 +5,7 @@ structured chat you can switch to in the same pane, plus what shepherdr doesn't 
 checkpoint per turn, checks Kodr runs from the base commit (the agent can't edit them), and a
 review queue. Node only, no Python or shell: it must run on Windows and macOS.
 
-Scope on purpose: chat, permission cards, the Terminal | Chat switch, checkpoints, checks, review.
+Scope on purpose: chat (permission, question and plan cards, tasks, diffs, / $ @ completion), the Terminal | Chat switch, checkpoints, checks, review.
 Not tasks, web app, voice or autopilot.
 
 ## Pieces
@@ -23,7 +23,7 @@ to install into a scratch herdr home instead). Run agents in a scratch git repo 
 bypass). `herdr-app shot x.png` captures the window; `herdr-app status` shows mod errors.
 
 ## Checks
-`node lib/checkpoint.mjs`, `node lib/verify.mjs`, and `herdr-app check mod/<name>` for each mod.
+`node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, and `herdr-app check mod/<name>` for each mod.
 
 ## Surfaces a change must hit
 Windows and macOS paths; the terminal and chat views of the same session; herdr's Agents list (a

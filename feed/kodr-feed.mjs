@@ -194,6 +194,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     assert.deepEqual(diffOf("MultiEdit", { edits: [{ old_string: "1", new_string: "2" }, { old_string: "3", new_string: "" }] }), ["-1", "+2", "@@", "-3", "+"]);
     assert.equal(diffOf("Read", {}), null);
     assert.equal(diffOf("Write", { content: Array(200).fill("z").join("\n") }).length, MAX_DIFF + 1);
+    // A recorded session: tasks from TaskCreate/TaskUpdate, and an ask matched despite key order.
+    const t = `selfcheck-${process.pid}`, d = terminalDir(t);
+    fs.mkdirSync(path.join(d, "asks"), { recursive: true });
+    const L = [
+      { type: "assistant", uuid: "a1", message: { content: [{ type: "tool_use", id: "c1", name: "TaskCreate", input: { subject: "One", activeForm: "Doing one" } }] } },
+      { type: "user", uuid: "u1", message: { content: [{ type: "tool_result", tool_use_id: "c1", content: "Task #1 created successfully: One" }] } },
+      { type: "assistant", uuid: "a2", message: { content: [{ type: "tool_use", id: "c2", name: "TaskUpdate", input: { taskId: "1", status: "completed" } }] } },
+      { type: "assistant", uuid: "a3", message: { content: [{ type: "tool_use", id: "q1", name: "AskUserQuestion", input: { questions: [{ question: "Q?", multiSelect: false }] } }] } },
+    ];
+    fs.writeFileSync(path.join(d, "t.jsonl"), L.map((x) => JSON.stringify(x)).join("\n"));
+    fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
+    fs.writeFileSync(path.join(d, "asks", "9.end"), JSON.stringify({ note: "Answered: A", tool: "AskUserQuestion",
+      key: JSON.stringify({ questions: [{ multiSelect: false, question: "Q?" }] }), at: Date.now() }));
+    const v = feed(t);
+    fs.rmSync(d, { recursive: true, force: true });
+    assert.deepEqual(v.todos.map((x) => [x.content, x.status]), [["One", "completed"]]);
+    assert.equal(v.rows.find((r) => r.name === "AskUserQuestion").ask.note, "Answered: A");
     console.log("feed: ok");
   } else process.stdout.write(JSON.stringify(feed(process.argv[2]) ?? { none: true }));
 }
