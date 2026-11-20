@@ -1,15 +1,49 @@
 #!/usr/bin/env node
 // Prints one herdr terminal's Claude session as chat rows (JSON), for the kodr-chat mod's exec.
-// Stateless: reads the transcript's tail, the turns the Stop hook recorded, and open asks.
+// Stateless: reads the transcript's tail, the turns the Stop hook recorded, and the asks.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { terminalDir, readJson, tailLines } from "../lib/store.mjs";
 
-const TAIL = 4 * 1024 * 1024, MAX_ROWS = 400, MAX_TEXT = 20_000, MAX_OUT = 2_000;
+const TAIL = 4 * 1024 * 1024, MAX_ROWS = 400, MAX_TEXT = 20_000, MAX_OUT = 2_000, MAX_DIFF = 80;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + "\n…" : s);
+const NOTE_TTL = 6 * 3600_000;
+
+// Claude hands the hook a tool's input with its keys in another order: compare them sorted.
+const canon = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+const keyOf = (json) => { try { return canon(JSON.parse(json)); } catch { return json; } };
+
+// The lines an edit changes, as -/+ (common leading and trailing lines dropped), capped.
+export function diffOf(name, input = {}) {
+  const lines = (s) => String(s ?? "").split("\n");
+  const pair = (a, b) => {
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    let j = 0;
+    while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    return [...a.slice(i, a.length - j).map((x) => "-" + x), ...b.slice(i, b.length - j).map((x) => "+" + x)];
+  };
+  let out = null;
+  if (name === "Edit") out = pair(lines(input.old_string), lines(input.new_string));
+  else if (name === "MultiEdit") out = (input.edits ?? []).flatMap((e, k) => [...(k ? ["@@"] : []), ...pair(lines(e.old_string), lines(e.new_string))]);
+  else if (name === "Write") out = lines(input.content).map((x) => "+" + x);
+  if (!out) return null;
+  return out.length > MAX_DIFF ? [...out.slice(0, MAX_DIFF), `… ${out.length - MAX_DIFF} more lines`] : out;
+}
+
+// What a tool row keeps of its input for the cards that need more than a summary.
+function detail(name, input = {}) {
+  if (name === "AskUserQuestion") return { questions: input.questions ?? [] };
+  if (name === "ExitPlanMode") return { plan: clip(String(input.plan ?? ""), MAX_TEXT) };
+  if (name === "TodoWrite") return { todos: input.todos ?? [] };
+  if (name === "Task" || name === "Agent") return { agent: input.subagent_type ?? null, prompt: clip(String(input.prompt ?? ""), 1200) };
+  return null;
+}
 
 export function feed(t) {
   const dir = terminalDir(t);
@@ -17,7 +51,7 @@ export function feed(t) {
   if (!s) return null;
   const rel = (v) => (typeof v === "string" && s.cwd && v.toLowerCase().startsWith(s.cwd.toLowerCase() + path.sep) ? v.slice(s.cwd.length + 1) : v);
   const summarize = (input = {}) => {
-    const v = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.description ?? input.prompt;
+    const v = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.description ?? input.query ?? input.skill;
     return clip(String(rel(typeof v === "string" ? v : JSON.stringify(input))), 200);
   };
   const turns = readJson(path.join(dir, "turns.json"), { turns: [] }).turns;
@@ -25,8 +59,23 @@ export function feed(t) {
   let reviewed = null;
   try { reviewed = fs.readFileSync(path.join(dir, "reviewed"), "utf8").trim() || null; } catch {}
 
+  // A pasted image is base64 in the transcript. Mods draw images only from herdr's app folder,
+  // so each is kept there once, named by the path the mod's image() takes.
+  const imageFile = (src) => {
+    if (src?.type !== "base64" || !src.data) return null;
+    const ext = (src.media_type ?? "image/png").split("/")[1]?.replace("jpeg", "jpg") ?? "png";
+    const appHome = process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config", "herdr-app");
+    const relPath = `data/kodr-chat/img/${crypto.createHash("sha1").update(src.data).digest("hex").slice(0, 16)}.${ext}`;
+    const file = path.join(appHome, relPath);
+    if (!fs.existsSync(file)) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, Buffer.from(src.data, "base64"));
+    }
+    return relPath;
+  };
+
   const rows = [], tools = new Map();
-  let model = null, pendingTurn = null;
+  let model = null, pendingTurn = null, todos = null;
   const end = (ms) => {
     rows.push({ kind: "end", ms, ...(pendingTurn ? { checkpoint: pendingTurn.sha, stat: pendingTurn.stat, checks: pendingTurn.checks, results: pendingTurn.results } : {}) });
     pendingTurn = null;
@@ -39,9 +88,11 @@ export function feed(t) {
       const c = l.message?.content;
       if (typeof c === "string") {
         const cmd = /<command-name>([^<]*)<\/command-name>/.exec(c);
-        if (cmd) rows.push({ kind: "user", text: cmd[1] });
-        else if (!c.startsWith("<")) rows.push({ kind: "user", text: clip(c, MAX_TEXT) });
+        if (cmd) rows.push({ kind: "user", text: cmd[1], at: l.timestamp });
+        else if (!c.startsWith("<")) rows.push({ kind: "user", text: clip(c, MAX_TEXT), at: l.timestamp });
       } else if (Array.isArray(c)) {
+        const images = [];
+        let text = null;
         for (const b of c) {
           if (b.type === "tool_result") {
             const row = tools.get(b.tool_use_id);
@@ -49,15 +100,24 @@ export function feed(t) {
             const out = typeof b.content === "string" ? b.content : (b.content ?? []).filter((x) => x.type === "text").map((x) => x.text).join("\n");
             row.state = b.is_error ? "error" : "ok";
             row.output = out.length > MAX_OUT ? "…" + out.slice(-MAX_OUT) : out;
-          } else if (b.type === "text" && !b.text.startsWith("<")) rows.push({ kind: "user", text: clip(b.text, MAX_TEXT) });
+          } else if (b.type === "image") {
+            const f = imageFile(b.source);
+            if (f) images.push(f);
+          } else if (b.type === "text" && !b.text.startsWith("<")) text = (text ? text + "\n" : "") + b.text;
         }
+        if (text !== null || images.length) rows.push({ kind: "user", text: clip((text ?? "").replace(/\[Image #\d+\]\s*/g, "").trim(), MAX_TEXT), images, at: l.timestamp });
       }
     } else if (l.type === "assistant") {
       model = l.message?.model ?? model;
       for (const b of l.message?.content ?? []) {
         if (b.type === "text" && b.text.trim()) rows.push({ kind: "text", text: clip(b.text, MAX_TEXT) });
         else if (b.type === "tool_use") {
-          const row = { kind: "tool", id: b.id, name: b.name, summary: summarize(b.input), state: "running" };
+          const row = { kind: "tool", id: b.id, name: b.name, summary: summarize(b.input), state: "running", key: canon(b.input ?? {}) };
+          const diff = diffOf(b.name, b.input);
+          if (diff) row.diff = diff;
+          const more = detail(b.name, b.input);
+          if (more) row.detail = more;
+          if (b.name === "TodoWrite") todos = b.input?.todos ?? null;
           tools.set(b.id, row);
           rows.push(row);
         }
@@ -67,21 +127,40 @@ export function feed(t) {
   }
   if (pendingTurn) end(null);
 
-  // Open permission requests sit on their tool's row; one we can't place gets a row of its own.
+  // An ask belongs to the tool call with the same name and input: open ones get a card, finished
+  // ones (answered here, in the terminal, or gone) a quiet note.
   const asksDir = path.join(dir, "asks");
   let names = [];
   try { names = fs.readdirSync(asksDir); } catch {}
+  const place = (tool, key) =>
+    [...rows].reverse().find((r) => r.kind === "tool" && r.name === tool && !r.ask && r.key === key) ??
+    [...rows].reverse().find((r) => r.kind === "tool" && r.name === tool && !r.ask && r.state === "running");
+  for (const n of names.filter((x) => x.endsWith(".end")).sort()) {
+    const e = readJson(path.join(asksDir, n), null);
+    if (!e?.note || Date.now() - (e.at ?? 0) > NOTE_TTL) continue;
+    const row = place(e.tool, keyOf(e.key));
+    if (row) row.ask = { id: n.slice(0, -4), state: "done", note: e.note, declined: Boolean(e.declined) };
+  }
   for (const n of names.filter((x) => x.endsWith(".req.json")).sort()) {
     const req = readJson(path.join(asksDir, n), null);
     if (!req || names.includes(n.replace(".req.json", ".ans.json"))) continue;
     const ask = { id: req.id, state: "pending" };
-    const row = [...rows].reverse().find((r) => r.kind === "tool" && r.name === req.tool && r.state === "running" && !r.ask);
+    const key = canon(req.input ?? {});
+    const row = place(req.tool, key);
     if (row) row.ask = ask;
-    else rows.push({ kind: "tool", id: `ask-${req.id}`, name: req.tool, summary: summarize(req.input), state: "running", ask });
+    else {
+      const r = { kind: "tool", id: `ask-${req.id}`, name: req.tool, summary: summarize(req.input), state: "running", key, ask };
+      const diff = diffOf(req.tool, req.input);
+      if (diff) r.diff = diff;
+      const more = detail(req.tool, req.input);
+      if (more) r.detail = more;
+      rows.push(r);
+    }
   }
+  for (const r of rows) delete r.key;
 
   const latest = turns.at(-1) ?? null;
-  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, model, mode: mode(t), reviewed, latest, rows: rows.slice(-MAX_ROWS) };
+  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, model, mode: mode(t), reviewed, latest, todos, rows: rows.slice(-MAX_ROWS) };
 }
 
 // The permission mode Claude's status line shows right now (Shift+Tab cycles it).
@@ -95,5 +174,13 @@ function mode(t) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.stdout.write(JSON.stringify(feed(process.argv[2]) ?? { none: true }));
+  if (process.argv[2] === "--self-check") {
+    const assert = (await import("node:assert")).default;
+    assert.deepEqual(diffOf("Edit", { old_string: "a\nb\nc", new_string: "a\nB\nc" }), ["-b", "+B"]);
+    assert.deepEqual(diffOf("Write", { content: "x\ny" }), ["+x", "+y"]);
+    assert.deepEqual(diffOf("MultiEdit", { edits: [{ old_string: "1", new_string: "2" }, { old_string: "3", new_string: "" }] }), ["-1", "+2", "@@", "-3", "+"]);
+    assert.equal(diffOf("Read", {}), null);
+    assert.equal(diffOf("Write", { content: Array(200).fill("z").join("\n") }).length, MAX_DIFF + 1);
+    console.log("feed: ok");
+  } else process.stdout.write(JSON.stringify(feed(process.argv[2]) ?? { none: true }));
 }

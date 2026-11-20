@@ -2,15 +2,15 @@
 // Rows come from the session's transcript (feed/kodr-feed.mjs); messages, slash commands and keys
 // go to the terminal with hc, so the terminal and the chat are two views of one session.
 // Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
-import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle } from "gpui-base";
-import { focused, props, home, readTextFile, writeTextFile, exec, hc, agents, theme, settings, window, nextCommand } from "herdr";
+import { View, div, svg, image } from "gpui-kit";
+import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputState } from "gpui-base";
+import { focused, props, home, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, theme, settings, window, nextCommand } from "herdr";
+import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
-const icon = (name) => `mods/kodr-chat/${name}.svg`;
-const decision = (allow) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest",
-  decision: allow ? { behavior: "allow" } : { behavior: "deny", message: "The person declined this in the chat." } } });
+const ALLOW = { behavior: "allow" };
+const DENY = { behavior: "deny", message: "The person declined this in the chat." };
 
 // Claude Code's permission modes, as its status line names them; Shift+Tab cycles the available ones.
 const MODES = [
@@ -24,10 +24,10 @@ const modeOf = (id) => MODES.find((m) => m.id === id);
 const MODE_SCREEN = [[/bypass permissions on/i, "bypass"], [/accept edits on/i, "acceptEdits"], [/plan mode on/i, "plan"], [/auto mode on/i, "auto"], [/manual mode on/i, "manual"]];
 const TOOL_ICON = { Read: "file", Write: "pencil", Edit: "pencil", MultiEdit: "pencil", NotebookEdit: "pencil",
   Bash: "terminal", PowerShell: "terminal", Grep: "search", Glob: "search", WebFetch: "globe", WebSearch: "globe",
-  Task: "agent", Agent: "agent", TodoWrite: "list", Skill: "sparkle" };
+  Task: "agent", Agent: "agent", TodoWrite: "list", Skill: "sparkle", AskUserQuestion: "at", ExitPlanMode: "list" };
 const TOOL_VERB = { Read: "Read", Write: "Write", Edit: "Edit", MultiEdit: "Edit", Bash: "Run", PowerShell: "Run",
   Grep: "Search", Glob: "Find", WebFetch: "Fetch", WebSearch: "Search the web", Task: "Agent", Agent: "Agent",
-  TodoWrite: "Update plan", Skill: "Skill" };
+  TodoWrite: "Update plan", Skill: "Skill", AskUserQuestion: "Question", ExitPlanMode: "Plan" };
 const MAX_W = 820;
 
 // "claude-haiku-5-5" → "Haiku 5.5"
@@ -49,6 +49,10 @@ export default class KodrChat extends View {
     this.modeMenu = false;
     this.modeBusy = null; // the mode being switched to
     this.modeNote = null; // why the last switch didn't land
+    this.qa = new Map(); // ask id → { sel: Map(question → Set(label)), other: Map(question → InputState) }
+    this.pending = []; // sent, not in the transcript yet: { text, at }
+    this.todosOpen = false;
+    this.hover = null; // the reply row under the pointer (its Quote button)
     this.data = { commands: [], files: [] };
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Message Claude — / commands, $ skills, @ files" });
@@ -103,6 +107,8 @@ export default class KodrChat extends View {
           if (last !== prev || next.rows.length !== this.view?.rows?.length) this.stick = true;
           this.view = next;
           this.error = null;
+          const said = new Set(next.rows.filter((r) => r.kind === "user").map((r) => r.text.trim()));
+          this.pending = this.pending.filter((p) => !said.has(p.text) && Date.now() - p.at < 120_000);
         }
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -208,6 +214,7 @@ export default class KodrChat extends View {
     if (!t || (!text && !this.images)) return;
     this.input.set_value("");
     this.menu = null;
+    if (text) this.pending.push({ text, at: Date.now(), queued: this.status() === "working" });
     this.images = 0;
     this.stick = true;
     cx.notify();
@@ -218,13 +225,67 @@ export default class KodrChat extends View {
     });
   }
 
-  answer(id, allow, cx) {
+  // The PermissionRequest hook prints this file as its decision.
+  answer(id, decision, cx) {
     const t = this.target;
+    const out = JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
     cx.spawn(async (cx) => {
-      await writeTextFile(`${termDir(t)}/asks/${id}.ans.json`, decision(allow), null).catch(() => {});
+      await writeTextFile(`${termDir(t)}/asks/${id}.ans.json`, out, null).catch(() => {});
       this.dirty = true;
       cx.notify();
     });
+  }
+
+  questionState(id) {
+    if (!this.qa.has(id)) this.qa.set(id, { sel: new Map(), other: new Map() });
+    return this.qa.get(id);
+  }
+
+  pickOption(id, qi, label, multi, cx) {
+    const st = this.questionState(id), cur = st.sel.get(qi) ?? new Set();
+    if (multi) { if (cur.has(label)) cur.delete(label); else cur.add(label); }
+    else { cur.clear(); cur.add(label); }
+    st.sel.set(qi, cur);
+    cx.notify();
+  }
+
+  otherAnswer(id, qi, cx) {
+    const st = this.questionState(id);
+    const input = InputState.new({ placeholder: "Your answer" });
+    input.on("change", (_e, cx) => cx.notify());
+    st.other.set(qi, input);
+    input.focus();
+    cx.notify();
+  }
+
+  // As Claude's own prompt answers: { [question]: "label, label" or the typed answer }.
+  answerQuestions(r, cx) {
+    const st = this.questionState(r.ask.id), qs = r.detail?.questions ?? [], answers = {};
+    qs.forEach((q, i) => {
+      const typed = st.other.get(i)?.value().trim();
+      answers[q.question] = typed || [...(st.sel.get(i) ?? [])].join(", ");
+    });
+    this.answer(r.ask.id, { behavior: "allow", updatedInput: { questions: qs, answers } }, cx);
+  }
+
+  keepPlanning(id, cx) {
+    const note = this.input.value().trim();
+    if (note) this.input.set_value("");
+    this.answer(id, { behavior: "deny", message: note || "Keep planning; don't start yet." }, cx);
+  }
+
+  // Quote a reply into the message box.
+  quote(text, cx) {
+    const q = text.trim().split("\n").slice(0, 6).map((l) => `> ${l}`).join("\n");
+    this.insert(`${q}\n\n`, cx);
+  }
+
+  // The Review tab, on this session's latest turn.
+  openReview() {
+    setShared("kodr.review.select", { terminal: this.target, at: Date.now() });
+    const tab = panes().find((p) => p.mod === "kodr-review")?.tab;
+    if (tab) run("tab.select", { id: tab });
+    else run("tab.new", { name: "Review", mod: "kodr-review" });
   }
 
   // Claude has no "set mode" input, only Shift+Tab: press it until its status line shows the target.
@@ -273,47 +334,90 @@ export default class KodrChat extends View {
       .on_click((_e, cx) => onClick(cx)).child(svg(icon(name)).size(14));
   }
 
-  button(id, label, t, kind, onClick) {
-    return div().id(id).px(10).h(24).flex().items_center().rounded(4).cursor_pointer().text_size(12)
-      .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground))
-      .when(kind !== "primary", (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
-      .on_click((_e, cx) => onClick(cx)).child(label);
+  user(r, i, t, pending) {
+    return v_flex().id(`u${i}`).mt(i ? 18 : 6).mb(10).px(12).py(9).gap(8).rounded(4).border_1()
+      .border_color(t.border).bg(t.chrome).text_color(t.foreground)
+      .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
+        image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(3).border_1().border_color(t.border)))))
+      .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, r.text).selectable()))
+      .when(Boolean(pending), (el) => el.child(div().text_size(11.5).text_color(t.dim)
+        .child(pending.queued ? "Queued. Claude reads it after its current step." : "Sending…")));
   }
 
-  user(r, i, t) {
-    return div().id(`u${i}`).mt(i ? 18 : 6).mb(10).px(12).py(9).rounded(4).border_1().border_color(t.border)
-      .bg(t.chrome).text_color(t.foreground).child(TextView.markdown(`um${i}`, r.text).selectable());
+  reply(r, i, t) {
+    const over = this.hover === i;
+    return div().id(`t${i}`).relative().py(4).text_color(t.foreground)
+      .on_hover((h, cx) => { if (h) this.hover = i; else if (this.hover === i) this.hover = null; cx.notify(); })
+      .child(TextView.markdown(`md${i}`, r.text).selectable())
+      .when(over, (el) => el.child(div().id(`qt${i}`).absolute().top(2).right(0).px(6).h(20).flex().gap(4).items_center()
+        .rounded(3).border_1().border_color(t.border).bg(t.chrome).text_size(11.5).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.quote(r.text, cx))
+        .child("Quote")));
+  }
+
+  // What a tool line says: the verb, and for a few tools a better object than the raw input.
+  label(r) {
+    if (r.name === "TodoWrite") {
+      const td = r.detail?.todos ?? [];
+      return [`Update plan`, `${td.filter((x) => x.status === "completed").length} of ${td.length} done`];
+    }
+    if (r.name === "Task" || r.name === "Agent") return [r.detail?.agent ? `Agent · ${r.detail.agent}` : "Agent", r.summary];
+    if (r.name === "AskUserQuestion") return ["Question", r.detail?.questions?.[0]?.question ?? ""];
+    if (r.name === "ExitPlanMode") return ["Plan", "ready for review"];
+    return [TOOL_VERB[r.name] ?? r.name, r.summary];
+  }
+
+  // A tool's open body: its change, the agent's brief, or its output.
+  body(r, t, mono) {
+    const card = v_flex().ml(26).mb(6).rounded(4).border_1().border_color(t.border).overflow_hidden();
+    if (r.diff) return card.child(div().px(10).py(6).bg(t.chrome).border_b(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.muted).child(r.summary))
+      .child(diffView(r.diff, t, mono))
+      .when(r.state === "error" && Boolean(r.output), (el) => el.child(div().px(10).py(8).border_t(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.blocked).child(r.output)));
+    if (r.name === "ExitPlanMode" && r.detail?.plan) return card.child(div().px(14).py(10).child(TextView.markdown(`pl-${r.id}`, r.detail.plan).selectable()));
+    if ((r.name === "Task" || r.name === "Agent") && r.detail?.prompt) card.child(div().px(10).py(8).bg(t.chrome).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(r.detail.prompt));
+    else card.child(div().px(10).py(6).bg(t.chrome).border_b(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.muted).child(r.summary));
+    return card.child(div().px(10).py(8).font_family(mono).text_size(12).text_color(r.state === "error" ? t.blocked : t.muted)
+      .child(r.output || (r.state === "running" ? "Running…" : "No output")));
+  }
+
+  permissionCard(r, t, mono) {
+    return v_flex().ml(26).my(6).rounded(4).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
+      .child(h_flex().px(12).py(9).gap(8).items_center()
+        .child(svg(icon("shield")).size(14).flex_none().text_color(t.blocked))
+        .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`)))
+      .child(r.diff
+        ? v_flex().border_t(1).border_color(t.border).child(div().px(10).py(6).font_family(mono).text_size(12).text_color(t.muted).child(r.summary)).child(diffView(r.diff, t, mono))
+        : div().px(12).pb(10).font_family(mono).text_size(12).text_color(t.muted).child(r.summary))
+      .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.border)
+        .child(button(`allow-${r.id}`, "Allow", t, "primary", (cx) => this.answer(r.ask.id, ALLOW, cx)))
+        .child(button(`deny-${r.id}`, "Deny", t, "plain", (cx) => this.answer(r.ask.id, DENY, cx)))
+        .child(div().flex_1())
+        .child(div().text_size(11.5).text_color(t.dim).child("or answer in the terminal")));
   }
 
   tool(r, t) {
     const asking = r.ask?.state === "pending";
     const open = this.open.has(r.id);
-    const state = asking ? ["Needs you", t.blocked] : r.state === "running" ? ["Running", t.working]
-      : r.state === "error" ? ["Failed", t.blocked] : null;
     const mono = settings().font_family ?? "monospace";
+    const [verb, object] = this.label(r);
+    const state = asking ? ["Needs you", t.blocked] : r.state === "running" ? ["Running", t.working]
+      : r.state === "error" && !r.ask?.declined ? ["Failed", t.blocked] : null;
+    const note = r.ask?.state === "done" ? r.ask : null;
+    const special = asking && (r.name === "AskUserQuestion" || r.name === "ExitPlanMode");
     return v_flex().id(`tool-${r.id}`)
       .child(h_flex().id(`tl-${r.id}`).h(26).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(12.5)
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(r.id, cx))
         .child(svg(icon(TOOL_ICON[r.name] ?? "tool")).size(14).flex_none().text_color(t.dim))
-        .child(div().flex_none().text_color(t.muted).child(TOOL_VERB[r.name] ?? r.name))
-        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.dim).child(r.summary))
+        .child(div().flex_none().text_color(t.muted).child(verb))
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.dim).child(object))
+        .when(Boolean(note), (el) => el.child(div().flex_none().text_size(11.5).text_color(note.declined ? t.blocked : t.dim).child(note.note)))
         .when(Boolean(state), (el) => el.child(div().flex_none().text_size(11.5).text_color(state[1]).child(state[0])))
-        .when(!state && r.state === "ok", (el) => el.child(svg(icon("check")).size(13).flex_none().text_color(t.dim)))
+        .when(!state && !note && r.state === "ok", (el) => el.child(svg(icon("check")).size(13).flex_none().text_color(t.dim)))
         .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
-      .when(open, (el) => el.child(v_flex().ml(26).mb(6).rounded(4).border_1().border_color(t.border).overflow_hidden()
-        .child(div().px(10).py(6).bg(t.chrome).border_b(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.muted).child(r.summary))
-        .child(div().px(10).py(8).font_family(mono).text_size(12).text_color(r.state === "error" ? t.blocked : t.muted)
-          .child(r.output || (r.state === "running" ? "Running…" : "No output")))))
-      .when(asking, (el) => el.child(v_flex().ml(26).my(6).rounded(4).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
-        .child(h_flex().px(12).py(9).gap(8).items_center()
-          .child(svg(icon("shield")).size(14).flex_none().text_color(t.blocked))
-          .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`)))
-        .child(div().px(12).pb(10).font_family(mono).text_size(12).text_color(t.muted).child(r.summary))
-        .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.border)
-          .child(this.button(`allow-${r.id}`, "Allow", t, "primary", (cx) => this.answer(r.ask.id, true, cx)))
-          .child(this.button(`deny-${r.id}`, "Deny", t, "plain", (cx) => this.answer(r.ask.id, false, cx)))
-          .child(div().flex_1())
-          .child(div().text_size(11.5).text_color(t.dim).child("or answer in the terminal")))));
+      .when(open && !special, (el) => el.child(this.body(r, t, mono)))
+      .when(special && r.name === "AskUserQuestion", (el) => el.child(div().ml(26).child(questionCard(this, r, t))))
+      .when(special && r.name === "ExitPlanMode", (el) => el.child(div().ml(26).child(planCard(this, r, t))))
+      .when(asking && !special, (el) => el.child(this.permissionCard(r, t, mono)));
   }
 
   // Three or more finished tools in a row fold into one line.
@@ -322,11 +426,12 @@ export default class KodrChat extends View {
     const settled = group.every((r) => r.state !== "running" && r.ask?.state !== "pending");
     if (!settled || group.length < 3) return list();
     const key = `g-${group[0].id}`, open = this.open.has(key);
-    const failed = group.filter((r) => r.state === "error").length;
+    const failed = group.filter((r) => r.state === "error" && !r.ask?.declined).length;
+    const edits = group.filter((r) => r.diff).length;
     const fold = h_flex().id(key).h(26).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(12.5)
       .text_color(t.dim).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
       .child(svg(icon("tool")).size(14).flex_none())
-      .child(div().flex_1().child(`${group.length} tool calls`))
+      .child(div().flex_1().child(`${group.length} tool calls${edits ? ` · ${edits} edit${edits > 1 ? "s" : ""}` : ""}`))
       .when(failed > 0, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(`${failed} failed`)))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
     return open ? v_flex().child(fold).child(list()) : fold;
@@ -341,7 +446,9 @@ export default class KodrChat extends View {
     if (!parts.length && !checks) return div().id(`e${i}`).h(10);
     return h_flex().id(`e${i}`).h(22).mt(4).gap(6).items_center().text_size(11.5).text_color(t.dim)
       .child(parts.join(" · "))
-      .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(`· ${checks[0]}`)));
+      .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(`· ${checks[0]}`)))
+      .when(Boolean(r.checkpoint), (el) => el.child(div().id(`rv${i}`).ml(4).px(6).h(18).flex().items_center().rounded(3).cursor_pointer()
+        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →")));
   }
 
   rows(rows, t) {
@@ -349,13 +456,14 @@ export default class KodrChat extends View {
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (r.kind === "user") out.push(this.user(r, i, t));
-      else if (r.kind === "text") out.push(div().id(`t${i}`).py(4).text_color(t.foreground).child(TextView.markdown(`md${i}`, r.text).selectable()));
+      else if (r.kind === "text") out.push(this.reply(r, i, t));
       else if (r.kind === "tool") {
         const group = [r];
         while (rows[i + 1]?.kind === "tool") group.push(rows[++i]);
         out.push(div().id(`g${i}`).py(2).child(this.tools(group, t)));
       } else if (r.kind === "end") out.push(this.end(r, i, t));
     }
+    this.pending.forEach((p, k) => out.push(this.user({ text: p.text }, `p${k}`, t, p)));
     return out;
   }
 
@@ -391,6 +499,7 @@ export default class KodrChat extends View {
     return v_flex().w_full().max_w(MAX_W)
       .when(Boolean(this.menu) && !this.modeMenu, (el) => el.child(this.menuView(t)))
       .when(this.modeMenu, (el) => el.child(this.modeMenuView(t)))
+      .when(Boolean(this.view?.todos?.length) && !this.menu && !this.modeMenu, (el) => el.child(todosPanel(this, this.view.todos, t)))
       .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(4).border_1().border_color(t.border).bg(t.chrome)
         .text_size(12).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))

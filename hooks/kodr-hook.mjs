@@ -39,8 +39,9 @@ async function ask() {
   const asks = path.join(dir, "asks");
   const req = path.join(asks, `${id}.req.json`), ans = path.join(asks, `${id}.ans.json`), end = path.join(asks, `${id}.end`);
   writeJson(req, { id, tool: input.tool_name, input: input.tool_input ?? {}, at: Date.now() });
-  const finish = (why) => {
-    if (why) fs.writeFileSync(end, why);
+  // The note the chat shows on the tool once this ask is over, matched to the call by its input.
+  const finish = (note, declined = false) => {
+    if (note) writeJson(end, { note, declined, tool: input.tool_name, key: JSON.stringify(input.tool_input ?? {}), at: Date.now() });
     fs.rmSync(req, { force: true });
     fs.rmSync(ans, { force: true });
     process.exit(0);
@@ -58,8 +59,14 @@ async function ask() {
   const deadline = Date.now() + 30 * 60_000;
   for (;;) {
     if (fs.existsSync(ans)) {
-      process.stdout.write(fs.readFileSync(ans, "utf8"));
-      finish(null);
+      const out = fs.readFileSync(ans, "utf8");
+      process.stdout.write(out);
+      let d = {};
+      try { d = JSON.parse(out).hookSpecificOutput?.decision ?? {}; } catch {}
+      const answers = d.updatedInput?.answers;
+      finish(d.behavior === "deny" ? (input.tool_name === "ExitPlanMode" ? "Kept planning" : "Declined in chat")
+        : answers ? `Answered: ${Object.values(answers).join(", ")}`
+        : input.tool_name === "ExitPlanMode" ? "Plan approved" : "Allowed in chat", d.behavior === "deny");
     }
     // ponytail: hc every ~1.2 s; an answer file is seen within 300 ms either way.
     if (++polls % 4 === 0) {
