@@ -12,7 +12,9 @@ turn, checks Kodr runs (not the agent), and a review queue.
 - `herdr/themes/kodr-zed.json`, `herdr/layout-kodr.json`: the Zed-style look.
 
 Install: `node bin/install.mjs`, then start a session:
-`herdr-app do tab.new '{"name":"claude","argv":["claude","--settings","~/.kodr-herdr/claude-settings.json"]}'`
+`herdr-app do tab.new '{"name":"claude","argv":["claude","--settings","~/.kodr-herdr/claude-settings.json","--allow-dangerously-skip-permissions"]}'`
 and open the review with `herdr-app do tab.new '{"name":"Review","mod":"kodr-review"}'`.
+
+Bypass is in the mode menu only because of --allow-dangerously-skip-permissions; it is never the default.
 
 Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`.

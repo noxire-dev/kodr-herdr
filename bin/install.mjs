@@ -43,5 +43,6 @@ fs.cpSync(path.join(root, "herdr", "themes", "kodr-zed.json"), path.join(app, "t
 // The kodr layout is Kodr's own (main stays the person's): replaced on every install.
 fs.cpSync(path.join(root, "herdr", "layout-kodr.json"), path.join(app, "layouts", "kodr.json"));
 
-const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/")];
+// Bypass is offered in the mode menu (the Shift+Tab cycle) but never the default.
+const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/"), "--allow-dangerously-skip-permissions"];
 console.log(`installed. Start a Kodr session in herdr:\n  herdr-app do tab.new '${JSON.stringify({ name: "claude", argv: launch })}'`);

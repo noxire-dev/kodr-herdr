@@ -85,12 +85,12 @@ export function feed(t) {
 }
 
 // The permission mode Claude's status line shows right now (Shift+Tab cycles it).
-const MODES = [[/bypass permissions on/i, "bypass"], [/accept edits on/i, "acceptEdits"], [/plan mode on/i, "plan"]];
+const MODES = [[/bypass permissions on/i, "bypass"], [/accept edits on/i, "acceptEdits"], [/plan mode on/i, "plan"], [/auto mode on/i, "auto"], [/manual mode on/i, "manual"]];
 function mode(t) {
   const hc = readJson(path.join(os.homedir(), ".kodr-herdr", "config.json"), {}).hc ?? process.env.KODR_HC ?? "hc";
   try {
     const screen = execFileSync(hc, ["read", t], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").slice(-4).join("\n");
-    return MODES.find(([re]) => re.test(screen))?.[1] ?? "default";
+    return MODES.find(([re]) => re.test(screen))?.[1] ?? "manual";
   } catch { return null; }
 }
 

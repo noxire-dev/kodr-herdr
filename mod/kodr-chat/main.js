@@ -4,7 +4,7 @@
 // Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle } from "gpui-base";
-import { focused, props, home, readTextFile, writeTextFile, exec, hc, agents, theme, settings, window } from "herdr";
+import { focused, props, home, readTextFile, writeTextFile, exec, hc, agents, theme, settings, window, nextCommand } from "herdr";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -12,7 +12,16 @@ const icon = (name) => `mods/kodr-chat/${name}.svg`;
 const decision = (allow) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest",
   decision: allow ? { behavior: "allow" } : { behavior: "deny", message: "The person declined this in the chat." } } });
 
-const MODES = { default: "Default", acceptEdits: "Accept edits", plan: "Plan", bypass: "Bypass" };
+// Claude Code's permission modes, as its status line names them; Shift+Tab cycles the available ones.
+const MODES = [
+  { id: "manual", label: "Ask", desc: "Asks before edits and commands" },
+  { id: "acceptEdits", label: "Accept edits", desc: "Edits files without asking; asks before commands" },
+  { id: "auto", label: "Auto", desc: "Approves safe actions itself; asks before risky ones" },
+  { id: "plan", label: "Plan", desc: "Reads and plans; changes nothing" },
+  { id: "bypass", label: "Bypass", desc: "Never asks. Only in a repo you trust" },
+];
+const modeOf = (id) => MODES.find((m) => m.id === id);
+const MODE_SCREEN = [[/bypass permissions on/i, "bypass"], [/accept edits on/i, "acceptEdits"], [/plan mode on/i, "plan"], [/auto mode on/i, "auto"], [/manual mode on/i, "manual"]];
 const TOOL_ICON = { Read: "file", Write: "pencil", Edit: "pencil", MultiEdit: "pencil", NotebookEdit: "pencil",
   Bash: "terminal", PowerShell: "terminal", Grep: "search", Glob: "search", WebFetch: "globe", WebSearch: "globe",
   Task: "agent", Agent: "agent", TodoWrite: "list", Skill: "sparkle" };
@@ -36,10 +45,13 @@ export default class KodrChat extends View {
     this.open = new Set();
     this.ticks = 0;
     this.images = 0;
-    this.menu = null; // { kind: "/" | "@", start, end, items, index }
+    this.menu = null; // { kind: "/" | "$" | "@", start, end, items, index }
+    this.modeMenu = false;
+    this.modeBusy = null; // the mode being switched to
+    this.modeNote = null; // why the last switch didn't land
     this.data = { commands: [], files: [] };
     this.scroll = ScrollHandle.new();
-    this.input = TextareaState.new({ placeholder: "Message Claude — / for commands, @ for files" });
+    this.input = TextareaState.new({ placeholder: "Message Claude — / commands, $ skills, @ files" });
     this.input.set_auto_grow(1, 8);
     this.input.on("change", (_e, cx) => this.complete(cx));
     this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
@@ -48,6 +60,8 @@ export default class KodrChat extends View {
       this.tick(cx);
     });
     cx.timer.every(1000, (cx) => this.tick(cx));
+    // "kodr-chat.modes" (a key, or herdr-app do) opens the permission menu.
+    cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); } } });
   }
 
   status() {
@@ -108,14 +122,14 @@ export default class KodrChat extends View {
     });
   }
 
-  // The / or @ word under the cursor opens a menu of commands or files. A / only counts at the start.
+  // The / $ or @ word under the cursor opens a menu of commands, skills or files. / only counts at the start.
   complete(cx) {
     const text = this.input.value(), at = this.input.selected_range().start;
-    const before = text.slice(0, at), m = /(^|\s)([/@])([^\s]*)$/.exec(before);
+    const before = text.slice(0, at), m = /(^|\s)([/@$])([^\s]*)$/.exec(before);
     if (!m || (m[2] === "/" && before.trim() !== m[2] + m[3])) { this.menu = null; cx.notify(); return; }
     const q = m[3].toLowerCase(), kind = m[2];
-    const pool = kind === "/" ? this.data.commands.map((c) => ({ label: c.name, desc: c.desc, tag: c.kind }))
-      : this.data.files.map((f) => ({ label: f, desc: "", tag: "" }));
+    const pool = kind === "@" ? this.data.files.map((f) => ({ label: f, desc: "", tag: "" }))
+      : this.data.commands.filter((c) => (c.kind === "skill") === (kind === "$")).map((c) => ({ label: c.name, desc: c.desc, tag: c.kind }));
     const starts = [], has = [];
     for (const it of pool) {
       const l = it.label.toLowerCase(), base = kind === "@" ? l.split("/").pop() : l;
@@ -150,6 +164,7 @@ export default class KodrChat extends View {
 
   onKey(e, cx) {
     const k = e.keystroke;
+    if (k === "escape" && this.modeMenu) { this.modeMenu = false; cx.stop_propagation(); cx.notify(); return; }
     if (this.menu) {
       if (k === "up" || k === "down") {
         const n = this.menu.items.length;
@@ -181,8 +196,15 @@ export default class KodrChat extends View {
     this.insert(refs.join(" ") + " ", cx);
   }
 
+  // $skill is Kodr's shorthand: at the start it runs the skill (/skill), elsewhere it names it.
+  skills(text) {
+    const known = new Set(this.data.commands.filter((c) => c.kind === "skill").map((c) => c.name));
+    return text.replace(/(^|\s)\$([\w:.-]+)/g, (all, pre, name, at) =>
+      !known.has(name) ? all : at === 0 && !pre ? `/${name}` : `${pre}the ${name} skill`);
+  }
+
   send(cx) {
-    const text = this.input.value().trim(), t = this.target;
+    const text = this.skills(this.input.value().trim()), t = this.target;
     if (!t || (!text && !this.images)) return;
     this.input.set_value("");
     this.menu = null;
@@ -205,9 +227,30 @@ export default class KodrChat extends View {
     });
   }
 
-  cycleMode(cx) {
+  // Claude has no "set mode" input, only Shift+Tab: press it until its status line shows the target.
+  setMode(id, cx) {
     const t = this.target;
-    cx.spawn(async (cx) => { await hc(["keys", t, "shift+tab"]); this.dirty = true; cx.notify(); });
+    this.modeMenu = false;
+    if (!t || id === this.view?.mode) { cx.notify(); return; }
+    this.modeBusy = id;
+    this.modeNote = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let now = null;
+      for (let i = 0; i < MODES.length + 1 && now !== id; i++) {
+        await hc(["keys", t, "shift+tab"]);
+        await cx.sleep(350);
+        const screen = (await hc(["read", t]).catch(() => null))?.stdout?.split("\n").slice(-4).join("\n") ?? "";
+        now = MODE_SCREEN.find(([re]) => re.test(screen))?.[1] ?? "manual";
+      }
+      if (now !== id) this.modeNote = id === "bypass"
+        ? "Bypass isn't on offer in this session. Start Claude with --allow-dangerously-skip-permissions."
+        : `${modeOf(id)?.label ?? id} isn't available in this session.`;
+      if (this.view) this.view.mode = now;
+      this.modeBusy = null;
+      this.dirty = true;
+      cx.notify();
+    });
   }
 
   interrupt(cx) {
@@ -316,23 +359,41 @@ export default class KodrChat extends View {
     return out;
   }
 
+  modeMenuView(t) {
+    const cur = this.view?.mode;
+    return v_flex().id("mode-menu").mb(6).py(4).w(360).rounded(4).border_1().border_color(t.border).bg(t.popover)
+      .child(div().px(10).pt(4).pb(6).text_size(11.5).text_color(t.dim).child("Permissions"))
+      .children(MODES.map((m) => h_flex().id(`mm-${m.id}`).px(10).py(6).gap(10).items_start().cursor_pointer()
+        .when(m.id === cur, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.setMode(m.id, cx))
+        .child(div().w(14).pt(1).flex_none().child(m.id === cur ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
+        .child(v_flex().flex_1().gap(1)
+          .child(div().text_size(12.5).text_color(m.id === "bypass" ? t.blocked : t.foreground).child(m.label))
+          .child(div().text_size(11.5).text_color(t.dim).child(m.desc)))))
+      .child(div().px(10).pt(6).pb(4).text_size(11).text_color(t.dim).child("Same as Shift+Tab in the terminal"));
+  }
+
   menuView(t) {
     const { kind, items, index } = this.menu;
     return v_flex().id("menu").mb(6).py(4).rounded(4).border_1().border_color(t.border).bg(t.popover)
       .children(items.map((it, i) => h_flex().id(`mi${i}`).h(28).px(10).gap(10).items_center().cursor_pointer()
         .when(i === index, (el) => el.bg(t.selected))
         .on_click((_e, cx) => { this.menu.index = i; this.accept(cx); })
-        .child(svg(icon(kind === "/" ? (it.tag === "skill" ? "sparkle" : "slash") : "file")).size(13).flex_none().text_color(t.dim))
-        .child(div().flex_none().max_w(320).truncate().text_size(12.5).text_color(t.foreground).child(kind === "/" ? `/${it.label}` : it.label))
+        .child(svg(icon(kind === "/" ? "slash" : kind === "$" ? "sparkle" : "file")).size(13).flex_none().text_color(t.dim))
+        .child(div().flex_none().max_w(320).truncate().text_size(12.5).text_color(t.foreground).child(kind === "@" ? it.label : `${kind}${it.label}`))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(it.desc))
         .when(Boolean(it.tag) && it.tag !== "skill", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(it.tag)))));
   }
 
   composer(t, status) {
     const busy = status === "working" || status === "blocked";
-    const mode = this.view?.mode;
+    const mode = this.modeBusy ?? this.view?.mode, m = modeOf(mode);
     return v_flex().w_full().max_w(MAX_W)
-      .when(Boolean(this.menu), (el) => el.child(this.menuView(t)))
+      .when(Boolean(this.menu) && !this.modeMenu, (el) => el.child(this.menuView(t)))
+      .when(this.modeMenu, (el) => el.child(this.modeMenuView(t)))
+      .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(4).border_1().border_color(t.border).bg(t.chrome)
+        .text_size(12).text_color(t.muted).child(div().flex_1().child(this.modeNote))
+        .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))
       .child(v_flex().id("composer").rounded(4).border_1().border_color(t.border).bg(t.chrome)
         .when(this.images > 0, (el) => el.child(h_flex().px(10).pt(8).gap(6)
           .child(h_flex().h(22).px(8).gap(6).items_center().rounded(3).border_1().border_color(t.border).text_size(11.5).text_color(t.muted)
@@ -344,11 +405,14 @@ export default class KodrChat extends View {
         .child(h_flex().h(36).px(6).gap(2).items_center()
           .child(this.iconButton("at", "at", t, (cx) => this.insert("@", cx)))
           .child(this.iconButton("slash", "slash", t, (cx) => this.insert("/", cx)))
+          .child(this.iconButton("skill", "sparkle", t, (cx) => this.insert("$", cx)))
           .when(Boolean(mode), (el) => el.child(div().id("mode").ml(4).px(8).h(24).flex().gap(6).items_center().rounded(4).cursor_pointer()
-            .text_size(12).text_color(mode === "bypass" ? t.blocked : mode === "default" ? t.muted : t.foreground)
-            .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.cycleMode(cx))
+            .text_size(12).text_color(mode === "bypass" ? t.blocked : mode === "manual" ? t.muted : t.foreground)
+            .when(this.modeMenu, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+            .on_click((_e, cx) => { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); })
             .child(svg(icon("shield")).size(13))
-            .child(MODES[mode] ?? mode)))
+            .child(this.modeBusy ? `${m?.label ?? mode}…` : m?.label ?? mode)
+            .child(svg(icon("chevron-down")).size(11).text_color(t.dim))))
           .child(div().flex_1())
           .child(div().id("model").px(8).h(24).flex().items_center().rounded(4).cursor_pointer().text_size(12).text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.insert("/model ", cx))
@@ -370,7 +434,7 @@ export default class KodrChat extends View {
     const items = this.rows(v.rows, t);
     if (!items.length) items.push(v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(12.5)
       .child(div().text_size(14).text_color(t.muted).child("Ask Claude anything"))
-      .child("/ for commands and skills · @ to mention a file · paste an image"));
+      .child("/ commands · $ skills · @ files · paste an image"));
     if (status === "working") items.push(h_flex().id("working").h(26).gap(8).items_center().px(4).text_size(12.5).text_color(t.working)
       .child(div().size(6).rounded(1).bg(t.working)).child("Working…"));
     items.push(div().id("bottom").h(16));
