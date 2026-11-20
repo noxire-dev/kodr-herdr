@@ -4,7 +4,7 @@
 // Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputState } from "gpui-base";
-import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, theme, settings, window, nextCommand } from "herdr";
+import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, shared, theme, settings, window, nextCommand } from "herdr";
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 
 const root = () => `${home()}/.kodr-herdr`;
@@ -250,9 +250,15 @@ export default class KodrChat extends View {
       !known.has(name) ? all : at === 0 && !pre ? `/${name}` : `${pre}the ${name} skill`);
   }
 
-  // Enter while Claude works queues the message (it reads it after its current step).
-  // now: stop the turn first, so Claude takes the message at once (Ctrl+Enter).
-  send(cx, now = false) {
+  // While Claude works, Enter steers (stops the current step, sends at once) or queues (Claude reads
+  // it after its current step), as the Queue | Steer switch says; Ctrl+Enter does the other one.
+  steersByDefault() {
+    return (shared("kodr.chat.enter") ?? "steer") === "steer";
+  }
+
+  // flip: Ctrl+Enter, the opposite of the switch.
+  send(cx, flip = false) {
+    const now = this.steersByDefault() !== flip;
     const text = this.skills(this.input.value().trim()), t = this.target;
     if (!t || (!text && !this.images.length)) return;
     const busy = this.status() === "working";
@@ -543,6 +549,22 @@ export default class KodrChat extends View {
         .when(Boolean(it.tag) && it.tag !== "skill", (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(it.tag)))));
   }
 
+  // What Enter does while Claude works: Queue or Steer (remembered; Ctrl+Enter does the other).
+  enterSwitch(t) {
+    const steer = this.steersByDefault();
+    const seg = (id, label, on, value) => div().id(id).px(8).h(20).flex().items_center().text_size(11.5)
+      .when(on, (el) => el.bg(t.selected).text_color(t.foreground))
+      .when(!on, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => { setShared("kodr.chat.enter", value); cx.notify(); }))
+      .child(label);
+    return h_flex().id("enter-mode").mr(4).gap(6).items_center()
+      .child(div().text_size(11).text_color(t.dim).child("Enter"))
+      .child(h_flex().rounded(3).border_1().border_color(t.border).overflow_hidden()
+        .child(seg("em-q", "Queue", !steer, "queue"))
+        .child(seg("em-s", "Steer", steer, "steer")))
+      .child(div().text_size(11).text_color(t.dim).child(`Ctrl+Enter ${steer ? "queues" : "steers"}`));
+  }
+
   composer(t, status) {
     const busy = status === "working" || status === "blocked";
     const mode = this.modeBusy ?? this.view?.mode, m = modeOf(mode);
@@ -575,12 +597,12 @@ export default class KodrChat extends View {
             .child(this.modeBusy ? `${m?.label ?? mode}…` : m?.label ?? mode)
             .child(svg(icon("chevron-down")).size(11).text_color(t.dim))))
           .child(div().flex_1())
-          .when(status === "working", (el) => el.child(div().px(6).text_size(11.5).text_color(t.dim).child("Enter queues · Ctrl+Enter stops and sends")))
+          .when(status === "working", (el) => el.child(this.enterSwitch(t)))
           .child(div().id("model").px(8).h(24).flex().items_center().rounded(4).cursor_pointer().text_size(12).text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.insert("/model ", cx))
             .child(modelName(this.view?.model)))
-          .child(busy
-            ? this.iconButton("stop", "stop", t, (cx) => this.interrupt(cx), true)
+          .when(busy, (el) => el.child(this.iconButton("stop", "stop", t, (cx) => this.interrupt(cx), true)))
+          .child(busy && !this.input.value().trim() ? div()
             : div().id("send").size(24).flex().items_center().justify_center().rounded(4).cursor_pointer()
                 .bg(t.solid).text_color(t.solid_foreground).on_click((_e, cx) => this.send(cx))
                 .child(svg(icon("send")).size(14)))));

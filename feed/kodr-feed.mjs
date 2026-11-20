@@ -7,7 +7,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { terminalDir, readJson, tailLines } from "../lib/store.mjs";
+import { terminalDir, readJson, writeJson, tailLines, transcriptOf, claudeProcess } from "../lib/store.mjs";
 
 const TAIL = 4 * 1024 * 1024, MAX_ROWS = 400, MAX_TEXT = 20_000, MAX_OUT = 2_000, MAX_DIFF = 80;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + "\n…" : s);
@@ -49,6 +49,12 @@ export function feed(t) {
   const dir = terminalDir(t);
   const s = readJson(path.join(dir, "session.json"), null);
   if (!s) return null;
+  // An attached session (feed/kodr-attach.mjs) follows its Claude process across /clear.
+  if (s.pid) {
+    const now = claudeProcess(s.pid)?.sessionId;
+    const transcript = now && now !== s.session && transcriptOf(now);
+    if (transcript) { Object.assign(s, { session: now, transcript }); writeJson(path.join(dir, "session.json"), s); }
+  }
   // Paths in the project read relative to it, however Claude wrote the slashes (and inside a `cd "<cwd>" &&`).
   const cwdKey = (s.cwd ?? "").replace(/\\/g, "/").toLowerCase();
   const rel = (v) => {

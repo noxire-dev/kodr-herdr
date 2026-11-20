@@ -23,6 +23,9 @@ function folder(cwd) {
   return cwd === h ? "~" : cwd.startsWith(h + "/") || cwd.startsWith(h + "\\") ? "~" + cwd.slice(h.length) : cwd;
 }
 
+// Any Claude Code pane can switch: one not started with Kodr's settings is attached on the way.
+const isClaude = (p) => p?.app === "claude-code" || p?.program?.key === "claude";
+
 // The live agent terminal a chat pane shows (labelled when the chat opened).
 const agentOf = (chatPane) => terminals().find((x) => x.labels?.[LABEL] === chatPane && x.state === "live") ?? null;
 
@@ -54,7 +57,7 @@ export default class KodrPane extends View {
         // A copy that just appeared (the swap's new pane) mustn't swap straight back.
         if (c !== "toggle" || !p?.focused || Date.now() - this.born < 1500 || Date.now() - lastSwap < 1500) continue;
         if (p.mod === CHAT) this.toTerminal(p.pane, cx);
-        else if (this.kodr) this.toChat(p, cx);
+        else if (this.kodr || isClaude(p)) this.toChat(p, cx);
       }
     });
   }
@@ -98,7 +101,16 @@ export default class KodrPane extends View {
     const terminal = p.terminal;
     const open = terminals().find((x) => x.address === terminal)?.labels?.[LABEL];
     if (open && panes().some((x) => x.pane === open)) { run("pane.focus", { pane: open }); return; }
+    const attach = !this.kodr;
     this.swap(cx, "Chat didn't open", async () => {
+      // A Claude started outside Kodr: find its session first (chat only, no permission cards).
+      if (attach) {
+        const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-attach.mjs`, terminal]);
+        let res = {};
+        try { res = JSON.parse(r.stdout); } catch {}
+        if (!res.ok) throw new Error(res.error ?? "Couldn't find this terminal's Claude session");
+        this.kodr = true;
+      }
       if (p.zoomed) await this.app("pane.zoom", { pane: p.pane });
       const out = await this.app("pane.split", { direction: "right", pane: p.pane, mod: CHAT, props: { terminal } });
       if (!out.pane) throw new Error("herdr didn't open the chat pane");
@@ -158,7 +170,7 @@ export default class KodrPane extends View {
     const cwd = agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
     const pic = icon(prog, 14, t.dim);
     const pane = p.pane;
-    const swappable = chat ? Boolean(agent) : this.kodr; // a chat with no live terminal has nothing to switch to
+    const swappable = chat ? Boolean(agent) : this.kodr || isClaude(p); // a chat with no live terminal has nothing to switch to
     return h_flex().id(`kp-head-${pane}`).size_full().px(10).gap(8).items_center()
       .bg(t.chrome).border_b(1).border_color(t.border).text_size(12)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })

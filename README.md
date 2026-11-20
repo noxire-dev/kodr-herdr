@@ -7,7 +7,11 @@ review queue. Node only; Windows and macOS.
 ## Use
 - `node bin/install.mjs` installs the mods, the Zed-style theme and the `kodr` layout into herdr,
   and adds **Claude (Kodr)** to herdr's new-agent menu (`+`).
-- In a Claude (Kodr) pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`).
+- In any Claude Code pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`). A Claude not
+  started from Claude (Kodr) is attached on the way (`feed/kodr-attach.mjs`): chat works, but permission cards,
+  checkpoints and checks need the Kodr hooks.
+- While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
+  **Queue | Steer** switch says; Ctrl+Enter does the other.
 - The chat: `/` commands, `$` skills, `@` files, paste an image, drop a file. Claude's questions,
   plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
   (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass.
