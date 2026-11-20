@@ -9,6 +9,8 @@ import path from "node:path";
 import readline from "node:readline";
 import { randomUUID } from "node:crypto";
 import { checkpoint } from "./checkpoint.mjs";
+import { verify } from "./verify.mjs";
+import { execFileSync } from "node:child_process";
 
 const arg = (name) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -23,7 +25,11 @@ fs.mkdirSync(inbox, { recursive: true });
 
 // herdr's mods read at most 1 MiB per file.
 const MAX_VIEW = 900_000, MAX_ROWS = 300, MAX_TEXT = 20_000, MAX_OUT = 2_000;
-const view = { terminal, cwd, model: model ?? null, session: null, status: "idle", rows: [] };
+// base: HEAD when the session started, what checks are read from and review starts at.
+// reviewed: the checkpoint the person last marked reviewed.
+let base = null;
+try { base = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch {}
+const view = { terminal, cwd, model: model ?? null, session: null, status: "idle", base, reviewed: null, latest: null, rows: [] };
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + "\n…" : s);
 
 let flushTimer = null;
@@ -119,6 +125,7 @@ function handle(cmd) {
   if (cmd.type === "say" && typeof cmd.text === "string" && cmd.text.trim()) say(cmd.text.trim());
   else if (cmd.type === "answer") pending.get(cmd.id)?.(cmd.allow === true);
   else if (cmd.type === "interrupt") q.interrupt().catch(() => {});
+  else if (cmd.type === "reviewed" && typeof cmd.sha === "string") { view.reviewed = cmd.sha; changed(); }
 }
 
 function drainInbox() {
@@ -194,8 +201,26 @@ for await (const msg of q) {
       console.error(`checkpoint failed: ${e.message}`);
     }
     if (cp) lastCheckpoint = cp.sha;
-    view.rows.push({ kind: "end", ms: msg.duration_ms, cost: msg.total_cost_usd ?? null, error: msg.is_error,
-      checkpoint: cp?.sha ?? null, stat: cp?.stat ?? "" });
+    const end = { kind: "end", ms: msg.duration_ms, cost: msg.total_cost_usd ?? null, error: msg.is_error,
+      checkpoint: cp?.sha ?? null, stat: cp?.stat ?? "", checks: null };
+    view.rows.push(end);
+    if (cp) {
+      view.latest = { sha: cp.sha, stat: cp.stat, checks: base ? "running" : null, results: null };
+      if (base) runChecks(cp.sha, end);
+    }
     setStatus("done");
   }
+}
+
+// Off the message loop: a long test run must not hold up the next turn.
+async function runChecks(sha, end) {
+  end.checks = "running";
+  changed();
+  let r = null;
+  try { r = await verify(cwd, { base, sha }); } catch (e) { r = { ok: false, results: [{ name: "verify", ok: false, tail: e.message }] }; }
+  end.checks = r ? (r.ok ? "pass" : "fail") : null;
+  end.results = r?.results ?? null;
+  if (view.latest?.sha === sha) Object.assign(view.latest, { checks: end.checks, results: end.results });
+  console.log(r ? `checks ${end.checks}: ${r.results.map((x) => `${x.name} ${x.ok ? "ok" : "FAILED"}`).join(", ")}` : "no .kodr/checks.json at base");
+  changed();
 }
