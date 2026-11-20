@@ -24,10 +24,10 @@ const modeOf = (id) => MODES.find((m) => m.id === id);
 const MODE_SCREEN = [[/bypass permissions on/i, "bypass"], [/accept edits on/i, "acceptEdits"], [/plan mode on/i, "plan"], [/auto mode on/i, "auto"], [/manual mode on/i, "manual"]];
 const TOOL_ICON = { Read: "file", Write: "pencil", Edit: "pencil", MultiEdit: "pencil", NotebookEdit: "pencil",
   Bash: "terminal", PowerShell: "terminal", Grep: "search", Glob: "search", WebFetch: "globe", WebSearch: "globe",
-  Task: "agent", Agent: "agent", TodoWrite: "list", Skill: "sparkle", AskUserQuestion: "at", ExitPlanMode: "list" };
+  Task: "agent", Agent: "agent", TodoWrite: "list", TaskCreate: "list", TaskUpdate: "list", TaskList: "list", Skill: "sparkle", AskUserQuestion: "at", ExitPlanMode: "list" };
 const TOOL_VERB = { Read: "Read", Write: "Write", Edit: "Edit", MultiEdit: "Edit", Bash: "Run", PowerShell: "Run",
   Grep: "Search", Glob: "Find", WebFetch: "Fetch", WebSearch: "Search the web", Task: "Agent", Agent: "Agent",
-  TodoWrite: "Update plan", Skill: "Skill", AskUserQuestion: "Question", ExitPlanMode: "Plan" };
+  TodoWrite: "Update plan", TaskCreate: "Add task", TaskUpdate: "Update task", TaskList: "List tasks", Skill: "Skill", AskUserQuestion: "Question", ExitPlanMode: "Plan" };
 const MAX_W = 820;
 
 // "claude-haiku-5-5" → "Haiku 5.5"
@@ -51,7 +51,7 @@ export default class KodrChat extends View {
     this.modeNote = null; // why the last switch didn't land
     this.qa = new Map(); // ask id → { sel: Map(question → Set(label)), other: Map(question → InputState) }
     this.pending = []; // sent, not in the transcript yet: { text, at }
-    this.todosOpen = false;
+    this.todosOpen = true;
     this.hover = null; // the reply row under the pointer (its Quote button)
     this.data = { commands: [], files: [] };
     this.scroll = ScrollHandle.new();
@@ -103,6 +103,7 @@ export default class KodrChat extends View {
         if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "the feed failed");
         const next = JSON.parse(r.stdout);
         if (!next.none && this.target === t) {
+          next.mode ??= this.view?.mode ?? null; // a dialog hides the status line: keep the last mode
           const last = JSON.stringify(next.rows.at(-1)), prev = JSON.stringify(this.view?.rows?.at(-1));
           if (last !== prev || next.rows.length !== this.view?.rows?.length) this.stick = true;
           this.view = next;
@@ -420,11 +421,13 @@ export default class KodrChat extends View {
       .when(asking && !special, (el) => el.child(this.permissionCard(r, t, mono)));
   }
 
-  // Three or more finished tools in a row fold into one line.
+  // Three or more finished tools in a row fold into one line; a tool still running or asking stays out.
   tools(group, t) {
+    const live = (r) => r.state === "running" || r.ask?.state === "pending";
+    const k = group.findIndex(live);
+    if (k >= 3) return v_flex().child(this.tools(group.slice(0, k), t)).child(this.tools(group.slice(k), t));
     const list = () => v_flex().children(group.map((r) => this.tool(r, t)));
-    const settled = group.every((r) => r.state !== "running" && r.ask?.state !== "pending");
-    if (!settled || group.length < 3) return list();
+    if (k !== -1 || group.length < 3) return list();
     const key = `g-${group[0].id}`, open = this.open.has(key);
     const failed = group.filter((r) => r.state === "error" && !r.ask?.declined).length;
     const edits = group.filter((r) => r.diff).length;

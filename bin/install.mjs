@@ -45,4 +45,12 @@ fs.cpSync(path.join(root, "herdr", "layout-kodr.json"), path.join(app, "layouts"
 
 // Bypass is offered in the mode menu (the Shift+Tab cycle) but never the default.
 const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/"), "--allow-dangerously-skip-permissions"];
+
+// "Claude (Kodr)" in herdr's own new-agent menu: an entry added to the person's programs.json,
+// whose other entries are kept as they are.
+const programsFile = path.join(app, "programs.json");
+let programs = {};
+try { programs = JSON.parse(fs.readFileSync(programsFile, "utf8")); } catch {}
+programs.programs = { ...(programs.programs ?? {}), "claude-kodr": { name: "Claude (Kodr)", icon: "icons/claude.svg", tint: true, color: "#d97757", run: launch } };
+fs.writeFileSync(programsFile, JSON.stringify(programs, null, 2));
 console.log(`installed. Start a Kodr session in herdr:\n  herdr-app do tab.new '${JSON.stringify({ name: "claude", argv: launch })}'`);

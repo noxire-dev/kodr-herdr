@@ -144,12 +144,12 @@ export default class KodrPane extends View {
     const chat = p.mod === CHAT;
     const agent = chat ? agentOf(p.pane) : null;
     const prog = agent?.program ?? p.program;
-    const name = ((prog?.agent || prog?.shell) && prog.name) || (agent?.title ?? p.title) || prog?.name || "shell";
+    const name = chat && !agent ? "Chat" : ((prog?.agent || prog?.shell) && prog.name) || (agent?.title ?? p.title) || prog?.name || "shell";
     const st = agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
     const cwd = agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
     const pic = icon(prog, 14, t.dim);
     const pane = p.pane;
-    const swappable = chat || this.kodr;
+    const swappable = chat ? Boolean(agent) : this.kodr; // a chat with no live terminal has nothing to switch to
     return h_flex().id(`kp-head-${pane}`).size_full().px(10).gap(8).items_center()
       .bg(t.chrome).border_b(1).border_color(t.border).text_size(12)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })

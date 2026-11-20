@@ -51,7 +51,8 @@ export function feed(t) {
   if (!s) return null;
   const rel = (v) => (typeof v === "string" && s.cwd && v.toLowerCase().startsWith(s.cwd.toLowerCase() + path.sep) ? v.slice(s.cwd.length + 1) : v);
   const summarize = (input = {}) => {
-    const v = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.description ?? input.query ?? input.skill;
+    if (input.taskId) return `#${input.taskId}${input.status ? ` → ${input.status.replace("_", " ")}` : ""}`;
+    const v = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.subject ?? input.description ?? input.query ?? input.skill;
     return clip(String(rel(typeof v === "string" ? v : JSON.stringify(input))), 200);
   };
   const turns = readJson(path.join(dir, "turns.json"), { turns: [] }).turns;
@@ -76,6 +77,8 @@ export function feed(t) {
 
   const rows = [], tools = new Map();
   let model = null, pendingTurn = null, todos = null;
+  // Claude Code's task list (TaskCreate / TaskUpdate; TodoWrite on older versions), for the plan panel.
+  const tasks = new Map(), creating = new Map();
   const end = (ms) => {
     rows.push({ kind: "end", ms, ...(pendingTurn ? { checkpoint: pendingTurn.sha, stat: pendingTurn.stat, checks: pendingTurn.checks, results: pendingTurn.results } : {}) });
     pendingTurn = null;
@@ -100,6 +103,8 @@ export function feed(t) {
             const out = typeof b.content === "string" ? b.content : (b.content ?? []).filter((x) => x.type === "text").map((x) => x.text).join("\n");
             row.state = b.is_error ? "error" : "ok";
             row.output = out.length > MAX_OUT ? "…" + out.slice(-MAX_OUT) : out;
+            const made = creating.get(b.tool_use_id), n = /Task #(\w+) created/.exec(out)?.[1];
+            if (made && n) tasks.set(n, { ...made, status: "pending" });
           } else if (b.type === "image") {
             const f = imageFile(b.source);
             if (f) images.push(f);
@@ -118,6 +123,12 @@ export function feed(t) {
           const more = detail(b.name, b.input);
           if (more) row.detail = more;
           if (b.name === "TodoWrite") todos = b.input?.todos ?? null;
+          if (b.name === "TaskCreate") creating.set(b.id, { content: b.input?.subject ?? "", activeForm: b.input?.activeForm });
+          if (b.name === "TaskUpdate" && tasks.has(String(b.input?.taskId))) {
+            const task = tasks.get(String(b.input.taskId));
+            if (b.input.status) task.status = b.input.status;
+            if (b.input.subject) task.content = b.input.subject;
+          }
           tools.set(b.id, row);
           rows.push(row);
         }
@@ -159,17 +170,19 @@ export function feed(t) {
   }
   for (const r of rows) delete r.key;
 
+  if (tasks.size) todos = [...tasks.values()].filter((x) => x.status !== "deleted");
   const latest = turns.at(-1) ?? null;
   return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, model, mode: mode(t), reviewed, latest, todos, rows: rows.slice(-MAX_ROWS) };
 }
 
-// The permission mode Claude's status line shows right now (Shift+Tab cycles it).
+// The permission mode Claude's status line shows right now (Shift+Tab cycles it); null while a
+// dialog covers the status line.
 const MODES = [[/bypass permissions on/i, "bypass"], [/accept edits on/i, "acceptEdits"], [/plan mode on/i, "plan"], [/auto mode on/i, "auto"], [/manual mode on/i, "manual"]];
 function mode(t) {
   const hc = readJson(path.join(os.homedir(), ".kodr-herdr", "config.json"), {}).hc ?? process.env.KODR_HC ?? "hc";
   try {
     const screen = execFileSync(hc, ["read", t], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").slice(-4).join("\n");
-    return MODES.find(([re]) => re.test(screen))?.[1] ?? "manual";
+    return MODES.find(([re]) => re.test(screen))?.[1] ?? null;
   } catch { return null; }
 }
 
