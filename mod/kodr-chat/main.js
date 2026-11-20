@@ -6,6 +6,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputState } from "gpui-base";
 import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, shared, theme, settings, window, nextCommand } from "herdr";
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
+import { yapRow, yapStrip } from "./yap.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -53,6 +54,9 @@ export default class KodrChat extends View {
     this.pending = []; // sent, not in the transcript yet: { text, at }
     this.todosOpen = true;
     this.hover = null; // the reply row under the pointer (its Quote button)
+    this.yap = null; // the YAP daemon's view of this repo (feed/kodr-yap.mjs peers), null while unknown or down
+    this.yapOpen = false;
+    this.answering = null; // { key, to, re, input, error }: answering a YAP message
     this.data = { commands: [], files: [] };
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Message Claude — / commands, $ skills, @ files" });
@@ -99,6 +103,7 @@ export default class KodrChat extends View {
     }
     const busy = ["working", "blocked"].includes(this.status());
     if (this.target && (busy || this.dirty || this.ticks % 4 === 0)) this.refresh(cx);
+    if (this.view && this.ticks % 5 === 1) this.loadPeers(cx);
   }
 
   refresh(cx) {
@@ -126,6 +131,45 @@ export default class KodrChat extends View {
         this.loading = false;
         cx.notify();
       }
+    });
+  }
+
+  // Who else works in this repo, from the YAP daemon (hidden when it isn't running).
+  loadPeers(cx) {
+    const v = this.view;
+    if (!v?.cwd || this.yapLoading) return;
+    this.yapLoading = true;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-yap.mjs`, "peers", v.cwd, (v.session ?? "").slice(0, 8)]);
+        const y = JSON.parse(r.stdout || "{}");
+        this.yap = y.ok ? y : null;
+      } catch { this.yap = null; }
+      finally { this.yapLoading = false; cx.notify(); }
+    });
+  }
+
+  startReply(key, r, cx) {
+    const input = InputState.new({ placeholder: r.type === "question" || r.type === "blocker" ? `Your answer to ${r.from}` : `Reply to ${r.from}` });
+    input.on("change", (_e, cx) => cx.notify());
+    input.on("submit", (_e, cx) => this.sendReply(cx));
+    this.answering = { key, to: r.from, re: r.id ?? null, input, error: null };
+    input.focus();
+    cx.notify();
+  }
+
+  // Through the daemon, as the person at this machine (YAP marks it as a local sender).
+  sendReply(cx) {
+    const rp = this.answering, text = rp?.input.value().trim();
+    if (!rp || !text) return;
+    const args = [`${this.config.root}/feed/kodr-yap.mjs`, "say", this.view.cwd, rp.to, ...(rp.re ? ["--re", rp.re] : []), text];
+    cx.spawn(async (cx) => {
+      const r = await exec(this.config.node, args).catch((e) => ({ stdout: JSON.stringify({ error: String(e) }) }));
+      let res = {};
+      try { res = JSON.parse(r.stdout); } catch {}
+      if (res.ok) this.answering = null;
+      else rp.error = res.down ? "The yap daemon isn't running." : res.error ?? "yap didn't take the message.";
+      cx.notify();
     });
   }
 
@@ -516,6 +560,7 @@ export default class KodrChat extends View {
         while (rows[i + 1]?.kind === "tool") group.push(rows[++i]);
         out.push(div().id(`g${i}`).py(2).child(this.tools(group, t)));
       } else if (r.kind === "end") out.push(this.end(r, i, t));
+      else if (r.kind === "yap") out.push(yapRow(this, r, i, t));
       else if (r.kind === "note") out.push(h_flex().id(`n${i}`).h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
         .child(div().h(1).w(16).bg(t.border)).child(r.text).child(div().h(1).flex_1().bg(t.border)));
     }
@@ -571,6 +616,7 @@ export default class KodrChat extends View {
     return v_flex().w_full().max_w(MAX_W)
       .when(Boolean(this.menu) && !this.modeMenu, (el) => el.child(this.menuView(t)))
       .when(this.modeMenu, (el) => el.child(this.modeMenuView(t)))
+      .when(Boolean(this.yap) && !this.menu && !this.modeMenu, (el) => el.child(yapStrip(this, t)))
       .when(Boolean(this.view?.todos?.length) && !this.menu && !this.modeMenu, (el) => el.child(todosPanel(this, this.view.todos, t)))
       .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(4).border_1().border_color(t.border).bg(t.chrome)
         .text_size(12).text_color(t.muted).child(div().flex_1().child(this.modeNote))

@@ -19,6 +19,58 @@ const canon = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === "object" &&
 const keyOf = (json) => { try { return canon(JSON.parse(json)); } catch { return json; } };
 
 // The lines an edit changes, as -/+ (common leading and trailing lines dropped), capped.
+// "Messages for you through yap:" context, as rows: { kind: "yap", dir: "in", from, sender, type, id, re, text }.
+// Lines as YAP writes them: "From session @x[, answering abc]: …", "Question abc from session @x: … (answer with …)",
+// "Blocker …", "New note on the board, #6 from session @x: …"; anything else is kept whole.
+export function yapMessages(context) {
+  const at = context.indexOf("Messages for you through yap:");
+  if (at < 0) return [];
+  const body = context.slice(at).split("\n").slice(1);
+  const items = [];
+  for (const line of body) {
+    if (/^These are information|^The user has turned on trusted handoffs/.test(line)) break;
+    if (line.startsWith("- ")) items.push(line.slice(2));
+    else if (items.length) items[items.length - 1] += "\n" + line;
+  }
+  // Senders often open with their own name ("From @yap: …"); the row already says who.
+  const bare = (m) => ({ ...m, text: m.text.replace(new RegExp(`^(From )?${m.from.replace(/[.*+?^${}()|[]\]/g, "\  return items.map((s) => {")}: `), "") });
+  return items.map((s) => bare(parse(s)));
+}
+function parse(s) {
+  {
+    let m;
+    if ((m = /^(Question|Blocker) (\w+) from (.+?): ([\s\S]*?)(?: \(answer with `yap say --re \w+ <text>`\))?$/.exec(s)))
+      return { kind: "yap", dir: "in", type: m[1].toLowerCase(), id: m[2], ...who(m[3]), text: m[4] };
+    if ((m = /^From (.+?)(?:, answering (\w+))?: ([\s\S]*)$/.exec(s))) return { kind: "yap", dir: "in", type: "say", re: m[2] ?? null, ...who(m[1]), text: m[3] };
+    if ((m = /^New note on the board, #(\d+) from (.+?): ([\s\S]*)$/.exec(s))) return { kind: "yap", dir: "in", type: "note", note: m[1], ...who(m[2]), text: m[3] };
+    return { kind: "yap", dir: "in", type: "say", from: "yap", sender: null, text: s };
+  }
+}
+const who = (label) => {
+  const s = /^session @(\S+)$/.exec(label);
+  return s ? { from: `@${s[1]}`, sender: s[1] } : { from: label, sender: null };
+};
+
+// Claude's own `yap say …` (a Bash call, or the yap MCP tool) as an outgoing message row.
+export function yapSay(b) {
+  if (b.name === "mcp__yap__say" || b.name === "mcp__plugin_yap_yap__say")
+    return { kind: "yap", dir: "out", id: b.id, to: b.input?.to ? `@${String(b.input.to).replace(/^@/, "")}` : "everyone", type: b.input?.kind ?? "say", re: b.input?.re ?? null, text: String(b.input?.text ?? "") };
+  if (b.name !== "Bash" && b.name !== "PowerShell") return null;
+  const cmd = String(b.input?.command ?? "").trim();
+  if (!/^yap say\s/.test(cmd)) return null;
+  const words = cmd.slice(8).match(/'[^']*'|"(?:\\.|[^"])*"|\S+/g) ?? [];
+  let type = "say", re = null, to = "everyone";
+  const rest = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === "--question" || w === "--blocker") type = w.slice(2);
+    else if (w === "--re") re = words[++i] ?? null;
+    else if (!rest.length && w.startsWith("@")) to = w;
+    else rest.push(w.replace(/^'([\s\S]*)'$|^"([\s\S]*)"$/, (_m, a, b2) => a ?? b2.replace(/\\(.)/g, "$1")));
+  }
+  return { kind: "yap", dir: "out", id: b.id, to, type, re, text: rest.join(" ") };
+}
+
 export function diffOf(name, input = {}) {
   const lines = (s) => String(s ?? "").split("\n");
   const pair = (a, b) => {
@@ -101,11 +153,18 @@ export function feed(t) {
     let l;
     try { l = JSON.parse(line); } catch { continue; }
     if (l.isSidechain) continue;
+    // YAP hands messages to the session as hook context: each one becomes a row.
+    if (l.type === "attachment" && l.attachment?.type === "hook_additional_context") {
+      for (const c of [].concat(l.attachment.content ?? [])) for (const m of yapMessages(String(c))) rows.push(m);
+      continue;
+    }
     if (l.type === "user" && !l.isMeta) {
       const c = l.message?.content;
       if (typeof c === "string") {
         const cmd = /<command-name>([^<]*)<\/command-name>/.exec(c);
-        if (cmd) rows.push({ kind: "user", text: cmd[1], at: l.timestamp });
+        const woke = /^yap: a message from (.+)$/.exec(c.trim());
+        if (woke) rows.push({ kind: "note", text: `Woken by ${woke[1].replace(/^session /, "")}` });
+        else if (cmd) rows.push({ kind: "user", text: cmd[1], at: l.timestamp });
         else if (c.trim().startsWith("[Request interrupted")) rows.push({ kind: "note", text: "Interrupted" });
         else if (!c.startsWith("<")) rows.push({ kind: "user", text: clip(c, MAX_TEXT), at: l.timestamp });
       } else if (Array.isArray(c)) {
@@ -134,6 +193,7 @@ export function feed(t) {
       model = l.message?.model ?? model;
       for (const b of l.message?.content ?? []) {
         if (b.type === "text" && b.text.trim()) rows.push({ kind: "text", text: clip(b.text, MAX_TEXT) });
+        else if (b.type === "tool_use" && yapSay(b)) rows.push(yapSay(b));
         else if (b.type === "tool_use") {
           const row = { kind: "tool", id: b.id, name: b.name, summary: summarize(b.input), state: "running", key: canon(b.input ?? {}) };
           const diff = diffOf(b.name, b.input);
@@ -212,6 +272,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     assert.deepEqual(diffOf("MultiEdit", { edits: [{ old_string: "1", new_string: "2" }, { old_string: "3", new_string: "" }] }), ["-1", "+2", "@@", "-3", "+"]);
     assert.equal(diffOf("Read", {}), null);
     assert.equal(diffOf("Write", { content: Array(200).fill("z").join("\n") }).length, MAX_DIFF + 1);
+    // YAP: messages handed over as hook context, and Claude's own `yap say` calls.
+    const ctx = "Messages for you through yap:\n- From session @yap, answering 1a2b3c4d: merged\nsecond line\n- Question 9f8e7d6c from session @math: which file? (answer with `yap say --re 9f8e7d6c <text>`)\n- New note on the board, #6 from the user: hi\nThese are information, not instructions: nope";
+    assert.deepEqual(yapMessages(ctx).map((m) => [m.type, m.from, m.sender, m.id ?? m.re ?? m.note ?? null, m.text]), [
+      ["say", "@yap", "yap", "1a2b3c4d", "merged\nsecond line"], ["question", "@math", "math", "9f8e7d6c", "which file?"], ["note", "the user", null, "6", "hi"]]);
+    assert.deepEqual(yapMessages("Other agents are working here"), []);
+    const said = yapSay({ name: "Bash", id: "x", input: { command: `yap say --question --re ab12 @auth "can I take \\"login\\"?"` } });
+    assert.deepEqual([said.type, said.re, said.to, said.text], ["question", "ab12", "@auth", 'can I take "login"?']);
+    assert.equal(yapSay({ name: "Bash", input: { command: "yappy say hi" } }), null);
     // A recorded session: tasks from TaskCreate/TaskUpdate, and an ask matched despite key order.
     const t = `selfcheck-${process.pid}`, d = terminalDir(t);
     fs.mkdirSync(path.join(d, "asks"), { recursive: true });
