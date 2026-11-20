@@ -49,7 +49,15 @@ export function feed(t) {
   const dir = terminalDir(t);
   const s = readJson(path.join(dir, "session.json"), null);
   if (!s) return null;
-  const rel = (v) => (typeof v === "string" && s.cwd && v.toLowerCase().startsWith(s.cwd.toLowerCase() + path.sep) ? v.slice(s.cwd.length + 1) : v);
+  // Paths in the project read relative to it, however Claude wrote the slashes (and inside a `cd "<cwd>" &&`).
+  const cwdKey = (s.cwd ?? "").replace(/\\/g, "/").toLowerCase();
+  const rel = (v) => {
+    if (typeof v !== "string" || !cwdKey) return v;
+    const f = v.replace(/\\/g, "/"), i = f.toLowerCase().indexOf(cwdKey + "/");
+    if (i === 0) return f.slice(cwdKey.length + 1);
+    const cd = f.toLowerCase().indexOf(`cd "${cwdKey}" && `);
+    return cd === 0 ? f.slice(cwdKey.length + 9) : v;
+  };
   const summarize = (input = {}) => {
     if (input.taskId) return `#${input.taskId}${input.status ? ` → ${input.status.replace("_", " ")}` : ""}`;
     const v = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.subject ?? input.description ?? input.query ?? input.skill;
