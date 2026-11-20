@@ -5,6 +5,7 @@
 //                                 Claude's own prompt stays answerable in the terminal meanwhile
 //   stop     (Stop)               checkpoints the turn and starts the checks in the background
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -48,7 +49,7 @@ async function ask() {
   };
   // Claude ends the hook itself when its prompt is answered or refused in the terminal.
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, () => finish("Answered in the terminal"));
-  const hc = process.env.KODR_HC || "hc";
+  const hc = process.env.KODR_HC || readJson(path.join(os.homedir(), ".kodr-herdr", "config.json"), {}).hc || "hc";
   const status = () => {
     try {
       const r = JSON.parse(execFileSync(hc, ["get", t, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));

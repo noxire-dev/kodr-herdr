@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// Installs Kodr into herdr-app: the mods, the theme, and a Claude settings file with Kodr's hooks.
-// Claude reads the hooks only when started with `claude --settings ~/.kodr-herdr/claude-settings.json`,
-// so the user's own ~/.claude/settings.json is never touched.
+// Installs Kodr into herdr-app: the mods, the theme, and Kodr's Claude hooks.
+//   node bin/install.mjs           hooks in ~/.kodr-herdr/claude-settings.json, for Claude (Kodr) only
+//   node bin/install.mjs --global  hooks in ~/.claude/settings.json (backed up first), so every Claude
+//                                  started in herdr gets them; outside herdr they exit at once
+//   node bin/install.mjs --local   moves them back out of ~/.claude/settings.json
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,17 +24,34 @@ const herdrApp = which("herdr-app") ?? (process.env.LOCALAPPDATA && path.join(pr
 const hc = which("hc") ?? (process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "herdr-core", "hc.exe")) ?? "hc";
 
 const hook = (event, timeout) => ({ type: "command", command: `"${node}" "${root}/hooks/kodr-hook.mjs" ${event}`, timeout });
-const settings = {
-  env: { KODR_HC: hc.replace(/\\/g, "/") },
-  hooks: {
-    SessionStart: [{ hooks: [hook("session", 10)] }],
-    PermissionRequest: [{ hooks: [hook("ask", 1800)] }],
-    Stop: [{ hooks: [hook("stop", 60)] }],
-  },
+const HOOKS = {
+  SessionStart: [{ hooks: [hook("session", 10)] }],
+  PermissionRequest: [{ hooks: [hook("ask", 1800)] }],
+  Stop: [{ hooks: [hook("stop", 60)] }],
 };
+const isKodr = (entry) => (entry.hooks ?? []).some((h) => String(h.command ?? "").includes("kodr-hook.mjs"));
 
+// Where the hooks live: --global puts them in the person's Claude settings, --local takes them out;
+// with neither, whatever was chosen last stays (the global file is the record).
+const claudeFile = path.join(os.homedir(), ".claude", "settings.json");
+const claude = JSON.parse(fs.existsSync(claudeFile) ? fs.readFileSync(claudeFile, "utf8") : "{}");
+const wasGlobal = Object.values(claude.hooks ?? {}).some((list) => list.some(isKodr));
+const global = process.argv.includes("--global") || (wasGlobal && !process.argv.includes("--local"));
+if (global !== wasGlobal || global) {
+  const hooks = Object.fromEntries(Object.entries(claude.hooks ?? {}).map(([k, list]) => [k, list.filter((e) => !isKodr(e))]));
+  if (global) for (const [k, list] of Object.entries(HOOKS)) hooks[k] = [...(hooks[k] ?? []), ...list];
+  for (const k of Object.keys(hooks)) if (!hooks[k].length) delete hooks[k];
+  const next = JSON.stringify({ ...claude, hooks }, null, 2);
+  if (next !== JSON.stringify(claude, null, 2)) {
+    fs.copyFileSync(claudeFile, `${claudeFile}.kodr-backup-${Date.now()}`);
+    fs.writeFileSync(claudeFile, next);
+    console.log(global ? "Kodr hooks are in ~/.claude/settings.json (backup beside it)" : "Kodr hooks removed from ~/.claude/settings.json");
+  }
+}
+
+// Claude (Kodr)'s own settings carry the hooks only when the global file doesn't (never both).
 fs.mkdirSync(home, { recursive: true });
-fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(settings, null, 2));
+fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(global ? {} : { hooks: HOOKS }, null, 2));
 fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/"), hc: hc.replace(/\\/g, "/") }, null, 2));
 for (const mod of ["kodr-chat", "kodr-review", "kodr-pane"]) {
   const to = path.join(app, "mods", mod);
