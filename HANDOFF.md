@@ -1,0 +1,28 @@
+# Handoff (2026-11-20)
+
+Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only (no remote yet).
+
+## Done
+- YAP plug (`e1e36dd`): `feed/kodr-feed.mjs` turns YAP hook context into `kind:"yap"` rows (say / question / blocker / board note),
+  Claude's `yap say` calls into "Told @x" rows, wake prompts into "Woken by @x" notes. `feed/kodr-yap.mjs` talks to the daemon
+  (127.0.0.1:4170, token `~/.yap/token`): `peers` for the strip, `say` for Reply. Drawing in `mod/kodr-chat/yap.js`.
+  Seen working on a real kumi session (scratch `t/tyap`); Send itself not exercised against a live peer.
+- `bin/install.mjs --global | --local` (`758529d`): moves Kodr's hooks into/out of `~/.claude/settings.json` (backup first).
+  NOT RUN: the agent was blocked from editing global Claude settings; the user runs it.
+
+## Next (user approved, in this order)
+1. Desktop notifications when a Claude needs you (blocked on a permission, question, done unseen).
+2. Past Claude sessions: list `~/.claude/projects/**/*.jsonl`, reopen one with `claude --resume <id>` in a new herdr tab.
+3. Mission control on Rinai (GitHub-issues board, repo `gh-rinai`): issues/PRs panel for the focused repo.
+Skipped on purpose: usage meter, Herdr Zoo.
+
+## Files that matter
+`feed/kodr-feed.mjs` (+ `--self-check`), `feed/kodr-yap.mjs`, `mod/kodr-chat/{main,cards,yap}.js`, `mod/kodr-pane/main.js`,
+`mod/kodr-review/main.js`, `hooks/kodr-hook.mjs`, `bin/install.mjs`. Install: `node bin/install.mjs`; check a mod with
+`herdr-app check mod/<name>`; screenshot with `herdr-app shot x.png`.
+
+## Gotcha
+The chat view's methods share `this` with its state: a state field named like a method (`reply`) breaks render with "not a function".
+
+## Leftovers
+Test dirs `~/.kodr-herdr/t/{tgallery,tgallery2,tempty,t1f,tyap}` and the "yap demo" tab can go.
