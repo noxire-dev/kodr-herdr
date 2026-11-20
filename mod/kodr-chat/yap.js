@@ -21,6 +21,9 @@ export function yapRow(view, r, i, t) {
   const urgent = r.type === "question" || r.type === "blocker";
   const key = `y${i}`;
   const replying = view.answering?.key === key;
+  // YAP delivers only to running sessions: once the sender has ended (and the daemon says so), say that instead of offering Reply.
+  const peers = view.yap?.peers;
+  const ended = Boolean(r.sender) && Boolean(peers) && !peers.some((p) => p.name === r.sender || p.id.startsWith(r.sender) || r.sender.startsWith(p.id));
   return v_flex().id(key).my(8).rounded(4).border_1().border_color(urgent ? t.accent : t.border).bg(t.chrome).overflow_hidden()
     .child(h_flex().px(12).pt(9).gap(8).items_center()
       .child(svg(icon("yap")).size(14).flex_none().text_color(urgent ? t.accent : t.dim))
@@ -31,7 +34,8 @@ export function yapRow(view, r, i, t) {
       .child(div().flex_1())
       .child(div().text_size(11).text_color(t.dim).child("via yap")))
     .child(div().px(12).pt(6).pb(r.sender ? 4 : 10).text_color(t.foreground).child(TextView.markdown(`ym${i}`, r.text).selectable()))
-    .when(Boolean(r.sender) && !replying, (el) => el.child(h_flex().px(8).pb(8).gap(6)
+    .when(ended, (el) => el.child(div().px(12).pb(10).text_size(12).text_color(t.dim).child(`${r.from} has ended; yap only reaches running sessions.`)))
+    .when(Boolean(r.sender) && !ended && !replying, (el) => el.child(h_flex().px(8).pb(8).gap(6)
       .child(h_flex().id(`yr${i}`).h(24).px(8).gap(6).items_center().rounded(4).cursor_pointer().text_size(12).text_color(t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => view.startReply(key, r, cx))

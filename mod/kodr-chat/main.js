@@ -168,7 +168,7 @@ export default class KodrChat extends View {
       let res = {};
       try { res = JSON.parse(r.stdout); } catch {}
       if (res.ok) this.answering = null;
-      else rp.error = res.down ? "The yap daemon isn't running." : res.error ?? "yap didn't take the message.";
+      else rp.error = res.down ? "The yap daemon isn't running." : /^no live session/.test(res.error ?? "") ? `${rp.to} has ended; yap only reaches running sessions.` : res.error ?? "yap didn't take the message.";
       cx.notify();
     });
   }
