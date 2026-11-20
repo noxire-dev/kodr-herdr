@@ -53,4 +53,17 @@ let programs = {};
 try { programs = JSON.parse(fs.readFileSync(programsFile, "utf8")); } catch {}
 programs.programs = { ...(programs.programs ?? {}), "claude-kodr": { name: "Claude (Kodr)", icon: "icons/claude.svg", tint: true, color: "#d97757", run: launch } };
 fs.writeFileSync(programsFile, JSON.stringify(programs, null, 2));
+
+// Kodr's keys, only while the kodr layout shows, and only where the person hasn't bound the key there.
+const KEYS = { "ctrl-shift-j": "kodr-pane.toggle", "ctrl-shift-r": "kodr-pane.review", "ctrl-shift-m": "kodr-chat.modes" };
+const keysFile = path.join(app, "keys.json");
+let keys = null;
+try { keys = JSON.parse(fs.readFileSync(keysFile, "utf8")); } catch {}
+if (keys) {
+  const section = (keys["layout:kodr"] ??= {});
+  const added = Object.entries(KEYS).filter(([k]) => !(k in section) && !(k in (keys.global ?? {})));
+  for (const [k, v] of added) section[k] = v;
+  if (added.length) fs.writeFileSync(keysFile, JSON.stringify(keys, null, 2));
+  for (const [k] of Object.entries(KEYS).filter(([k]) => !added.some(([a]) => a === k) && section[k] !== KEYS[k])) console.log(`key ${k} is already yours; Kodr left it`);
+}
 console.log(`installed. Start a Kodr session in herdr:\n  herdr-app do tab.new '${JSON.stringify({ name: "claude", argv: launch })}'`);

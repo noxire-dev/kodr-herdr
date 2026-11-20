@@ -15,8 +15,14 @@ review queue. Node only; Windows and macOS.
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).
 
-`.kodr/checks.json`: `{ "setup": "npm ci", "checks": [{ "name": "test", "run": "npm test" }] }`.
+`.kodr/checks.json`: `{ "setup": "npm ci", "pin": ["test/**", "**/*.test.js"], "checks": [{ "name": "test", "run": "npm test" }] }`.
+Pinned paths are put back as the base commit has them before the checks run, so editing a test can't make it pass.
 Bypass is offered (the session starts with `--allow-dangerously-skip-permissions`) but never the default.
+
+## Keys (kodr layout)
+- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes.
+- The installer adds these to `keys.json` under `layout:kodr`, only where the key is free.
+- Task lists need `CLAUDE_CODE_ENABLE_TASKS=true` in Claude's environment.
 
 ## Pieces
 - `hooks/kodr-hook.mjs`: SessionStart, PermissionRequest and Stop hooks, loaded only via

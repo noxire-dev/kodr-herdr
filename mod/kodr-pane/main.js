@@ -5,7 +5,7 @@
 // Props from the app: { pane, terminal }. Command: "kodr-pane.toggle" switches the focused pane.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand } from "herdr";
+import { panes, terminals, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared } from "herdr";
 
 const CHAT = "kodr-chat";
 const LABEL = "kodr.chat";
@@ -42,6 +42,15 @@ export default class KodrPane extends View {
       for (;;) {
         const c = await nextCommand();
         const p = this.me();
+        // "kodr-pane.review": the Review tab (opened if needed), on the focused pane's session.
+        if (c === "review" && p?.focused) {
+          const t = p.mod === CHAT ? agentOf(p.pane)?.address : p.terminal;
+          if (t) setShared("kodr.review.select", { terminal: t, at: Date.now() });
+          const tab = panes().find((x) => x.mod === "kodr-review")?.tab;
+          if (tab) run("tab.select", { id: tab });
+          else run("tab.new", { name: "Review", mod: "kodr-review" });
+          continue;
+        }
         // A copy that just appeared (the swap's new pane) mustn't swap straight back.
         if (c !== "toggle" || !p?.focused || Date.now() - this.born < 1500 || Date.now() - lastSwap < 1500) continue;
         if (p.mod === CHAT) this.toTerminal(p.pane, cx);
