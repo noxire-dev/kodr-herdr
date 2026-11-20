@@ -92,6 +92,7 @@ export function feed(t) {
       if (typeof c === "string") {
         const cmd = /<command-name>([^<]*)<\/command-name>/.exec(c);
         if (cmd) rows.push({ kind: "user", text: cmd[1], at: l.timestamp });
+        else if (c.trim().startsWith("[Request interrupted")) rows.push({ kind: "note", text: "Interrupted" });
         else if (!c.startsWith("<")) rows.push({ kind: "user", text: clip(c, MAX_TEXT), at: l.timestamp });
       } else if (Array.isArray(c)) {
         const images = [];
@@ -101,7 +102,8 @@ export function feed(t) {
             const row = tools.get(b.tool_use_id);
             if (!row) continue;
             const out = typeof b.content === "string" ? b.content : (b.content ?? []).filter((x) => x.type === "text").map((x) => x.text).join("\n");
-            row.state = b.is_error ? "error" : "ok";
+            // A call stopped or turned down (Stop, Ctrl+Enter, Deny) didn't fail.
+            row.state = !b.is_error ? "ok" : out.startsWith("The user doesn't want to proceed with this tool use") ? "stopped" : "error";
             row.output = out.length > MAX_OUT ? "…" + out.slice(-MAX_OUT) : out;
             const made = creating.get(b.tool_use_id), n = /Task #(\w+) created/.exec(out)?.[1];
             if (made && n) tasks.set(n, { ...made, status: "pending" });
@@ -110,6 +112,8 @@ export function feed(t) {
             if (f) images.push(f);
           } else if (b.type === "text" && !b.text.startsWith("<")) text = (text ? text + "\n" : "") + b.text;
         }
+        // Claude's own marker when a turn is stopped: a note, not something the person said.
+        if (text !== null && text.trim().startsWith("[Request interrupted")) { rows.push({ kind: "note", text: "Interrupted" }); continue; }
         if (text !== null || images.length) rows.push({ kind: "user", text: clip((text ?? "").replace(/\[Image #\d+\]\s*/g, "").trim(), MAX_TEXT), images, at: l.timestamp });
       }
     } else if (l.type === "assistant") {

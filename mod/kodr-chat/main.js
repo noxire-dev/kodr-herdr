@@ -57,7 +57,9 @@ export default class KodrChat extends View {
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Message Claude — / commands, $ skills, @ files" });
     this.input.set_auto_grow(1, 8);
-    this.input.on("change", (_e, cx) => this.complete(cx));
+    this.input.on("change", (_e, cx) => this.changed(cx));
+    this.mods = {};
+    this.prevValue = "";
     this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${root()}/config.json`).catch(() => null)) ?? "null");
@@ -169,8 +171,24 @@ export default class KodrChat extends View {
     this.complete(cx);
   }
 
+  // The textarea handles Enter itself (a newline), so a send shows up as a newline typed at the
+  // cursor: Enter sends (Ctrl+Enter stops the turn first), Shift+Enter keeps the newline, and with
+  // a menu open Enter picks the highlighted item.
+  changed(cx) {
+    const v = this.input.value(), prev = this.prevValue, at = this.input.selected_range().start;
+    this.prevValue = v;
+    const enter = v.length === prev.length + 1 && v[at - 1] === "\n" && v.slice(0, at - 1) + v.slice(at) === prev;
+    if (!enter || this.mods.shift) { this.complete(cx); return; }
+    this.input.set_value(prev);
+    this.input.set_selected_range({ start: at - 1, end: at - 1 });
+    this.prevValue = prev;
+    if (this.menu) this.accept(cx);
+    else this.send(cx, Boolean(this.mods.control || this.mods.platform));
+  }
+
   onKey(e, cx) {
     const k = e.keystroke;
+    this.mods = e.modifiers ?? this.mods;
     if (k === "escape" && this.modeMenu) { this.modeMenu = false; cx.stop_propagation(); cx.notify(); return; }
     if (this.menu) {
       if (k === "up" || k === "down") {
@@ -181,6 +199,8 @@ export default class KodrChat extends View {
       if (k === "tab" || k === "enter") { this.accept(cx); cx.stop_propagation(); return; }
       if (k === "escape") { this.menu = null; cx.stop_propagation(); cx.notify(); return; }
     }
+    // GPUI spells Ctrl on Windows and Linux as "cmd" too.
+    if (k === "cmd-enter" || k === "ctrl-enter") { this.send(cx, true); cx.stop_propagation(); return; }
     if (k === "enter") { this.send(cx); cx.stop_propagation(); }
   }
 
@@ -210,16 +230,20 @@ export default class KodrChat extends View {
       !known.has(name) ? all : at === 0 && !pre ? `/${name}` : `${pre}the ${name} skill`);
   }
 
-  send(cx) {
+  // Enter while Claude works queues the message (it reads it after its current step).
+  // now: stop the turn first, so Claude takes the message at once (Ctrl+Enter).
+  send(cx, now = false) {
     const text = this.skills(this.input.value().trim()), t = this.target;
     if (!t || (!text && !this.images)) return;
+    const busy = this.status() === "working";
     this.input.set_value("");
     this.menu = null;
-    if (text) this.pending.push({ text, at: Date.now(), queued: this.status() === "working" });
+    if (text) this.pending.push({ text, at: Date.now(), queued: busy && !now });
     this.images = 0;
     this.stick = true;
     cx.notify();
     cx.spawn(async (cx) => {
+      if (now && busy) await hc(["interrupt", t]);
       await (text ? hc(["send", t, text]) : hc(["keys", t, "enter"]));
       this.dirty = true;
       cx.notify();
@@ -402,7 +426,8 @@ export default class KodrChat extends View {
     const mono = settings().font_family ?? "monospace";
     const [verb, object] = this.label(r);
     const state = asking ? ["Needs you", t.blocked] : r.state === "running" ? ["Running", t.working]
-      : r.state === "error" && !r.ask?.declined ? ["Failed", t.blocked] : null;
+      : r.state === "error" && !r.ask?.declined ? ["Failed", t.blocked]
+      : r.state === "stopped" && !r.ask ? ["Stopped", t.dim] : null;
     const note = r.ask?.state === "done" ? r.ask : null;
     const special = asking && (r.name === "AskUserQuestion" || r.name === "ExitPlanMode");
     return v_flex().id(`tool-${r.id}`)
@@ -465,6 +490,8 @@ export default class KodrChat extends View {
         while (rows[i + 1]?.kind === "tool") group.push(rows[++i]);
         out.push(div().id(`g${i}`).py(2).child(this.tools(group, t)));
       } else if (r.kind === "end") out.push(this.end(r, i, t));
+      else if (r.kind === "note") out.push(h_flex().id(`n${i}`).h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
+        .child(div().h(1).w(16).bg(t.border)).child(r.text).child(div().h(1).flex_1().bg(t.border)));
     }
     this.pending.forEach((p, k) => out.push(this.user({ text: p.text }, `p${k}`, t, p)));
     return out;
@@ -512,7 +539,7 @@ export default class KodrChat extends View {
             .child(svg(icon("image")).size(12))
             .child(`${this.images} image${this.images > 1 ? "s" : ""} in Claude's input`)
             .child(div().id("img-x").cursor_pointer().on_click((_e, cx) => { this.images = 0; cx.notify(); }).child(svg(icon("x")).size(11))))))
-        .child(div().id("editor").px(12).pt(10).pb(4).on_key_down((e, cx) => this.onKey(e, cx))
+        .child(div().id("editor").px(12).pt(10).pb(4).on_key_down((e, cx) => this.onKey(e, cx)).on_modifiers_changed((e) => { this.mods = e.modifiers; })
           .child(Textarea.new(this.input).w_full().text_size(13).text_color(t.foreground)))
         .child(h_flex().h(36).px(6).gap(2).items_center()
           .child(this.iconButton("at", "at", t, (cx) => this.insert("@", cx)))
@@ -526,6 +553,7 @@ export default class KodrChat extends View {
             .child(this.modeBusy ? `${m?.label ?? mode}…` : m?.label ?? mode)
             .child(svg(icon("chevron-down")).size(11).text_color(t.dim))))
           .child(div().flex_1())
+          .when(status === "working", (el) => el.child(div().px(6).text_size(11.5).text_color(t.dim).child("Enter queues · Ctrl+Enter stops and sends")))
           .child(div().id("model").px(8).h(24).flex().items_center().rounded(4).cursor_pointer().text_size(12).text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.insert("/model ", cx))
             .child(modelName(this.view?.model)))
