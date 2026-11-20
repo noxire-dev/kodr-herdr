@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// Claude Code hooks for sessions started with Kodr's --settings, inside a herdr terminal.
+//   session  (SessionStart)       maps the terminal to its session and transcript
+//   ask      (PermissionRequest)  puts the request on the chat card and waits for its answer;
+//                                 Claude's own prompt stays answerable in the terminal meanwhile
+//   stop     (Stop)               checkpoints the turn and starts the checks in the background
+import fs from "node:fs";
+import path from "node:path";
+import { spawn, execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { checkpoint } from "../lib/checkpoint.mjs";
+import { terminalDir, readJson, writeJson, lastUuid } from "../lib/store.mjs";
+
+const event = process.argv[2];
+const t = process.env.HC_TERMINAL_ID;
+if (!t || /[\\/]|\.\./.test(t)) process.exit(0);
+const dir = terminalDir(t);
+let input = {};
+try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch {}
+
+const head = (cwd) => {
+  try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return null; }
+};
+
+if (event === "session") {
+  const file = path.join(dir, "session.json");
+  const prev = readJson(file, null);
+  const same = prev?.session === input.session_id;
+  writeJson(file, { session: input.session_id, transcript: input.transcript_path, cwd: input.cwd, base: same ? prev.base : head(input.cwd) });
+  if (!same) for (const f of ["turns.json", "reviewed"]) fs.rmSync(path.join(dir, f), { force: true });
+} else if (event === "ask") {
+  await ask();
+} else if (event === "stop") {
+  stop();
+}
+
+async function ask() {
+  const id = `${Date.now()}-${process.pid}`;
+  const asks = path.join(dir, "asks");
+  const req = path.join(asks, `${id}.req.json`), ans = path.join(asks, `${id}.ans.json`), end = path.join(asks, `${id}.end`);
+  writeJson(req, { id, tool: input.tool_name, input: input.tool_input ?? {}, at: Date.now() });
+  const finish = (why) => {
+    if (why) fs.writeFileSync(end, why);
+    fs.rmSync(req, { force: true });
+    fs.rmSync(ans, { force: true });
+    process.exit(0);
+  };
+  // Claude ends the hook itself when its prompt is answered or refused in the terminal.
+  for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sig, () => finish("Answered in the terminal"));
+  const hc = process.env.KODR_HC || "hc";
+  const status = () => {
+    try {
+      const r = JSON.parse(execFileSync(hc, ["get", t, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+      return r.state === "live" ? (typeof r.status === "object" ? r.status?.state : r.status) ?? "" : "gone";
+    } catch { return ""; }
+  };
+  let armed = false, polls = 0;
+  const deadline = Date.now() + 30 * 60_000;
+  for (;;) {
+    if (fs.existsSync(ans)) {
+      process.stdout.write(fs.readFileSync(ans, "utf8"));
+      finish(null);
+    }
+    // ponytail: hc every ~1.2 s; an answer file is seen within 300 ms either way.
+    if (++polls % 4 === 0) {
+      const s = status();
+      if (s === "blocked") armed = true;
+      else if (s === "gone") finish("Agent stopped");
+      else if (armed && s) finish("Answered in the terminal");
+    }
+    if (Date.now() > deadline) finish("No answer in 30 minutes; answer in the terminal");
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+function stop() {
+  const s = readJson(path.join(dir, "session.json"), null);
+  if (!s?.cwd) return;
+  const file = path.join(dir, "turns.json");
+  const turns = readJson(file, { turns: [] }).turns;
+  const last = turns.at(-1);
+  let cp = null;
+  try { cp = checkpoint(s.cwd, { session: s.session, turn: turns.length + 1, scratch: dir, previous: last?.sha }); } catch {}
+  // A turn that changed nothing since the last checkpoint isn't a new thing to review.
+  if (!cp?.stat) return;
+  turns.push({ n: turns.length + 1, sha: cp.sha, stat: cp.stat, at: Date.now(), anchor: lastUuid(input.transcript_path ?? s.transcript), checks: s.base ? "running" : null });
+  writeJson(file, { turns });
+  if (s.base) {
+    const runner = path.join(path.dirname(fileURLToPath(import.meta.url)), "kodr-verify.mjs");
+    spawn(process.execPath, [runner, t, cp.sha], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  }
+}

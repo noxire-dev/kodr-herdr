@@ -1,72 +1,94 @@
-// Structured chat for a kodr-agent terminal: reads the view the sidecar writes, sends messages
-// and permission answers back through its inbox folder.
+// Structured chat for a Claude Code terminal started with Kodr's hooks: rows come from the
+// session's transcript (feed/kodr-feed.mjs), messages go in with hc send, and permission cards
+// answer the PermissionRequest hook. The terminal stays fully usable alongside.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { focused, home, readTextFile, writeTextFile, watchFolder, theme } from "herdr";
+import { focused, home, readTextFile, writeTextFile, exec, hc, agents, theme } from "herdr";
 
 const root = () => `${home()}/.kodr-herdr`;
-const viewDir = (terminal) => `${root()}/t/${terminal}`;
+const termDir = (terminal) => `${root()}/t/${terminal}`;
 const icon = (name) => `mods/kodr-chat/${name}.svg`;
+const decision = (allow) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest",
+  decision: allow ? { behavior: "allow" } : { behavior: "deny", message: "The person declined this in the chat." } } });
 
 export default class KodrChat extends View {
   init(_props, cx) {
     this.target = null;
     this.view = null;
     this.open = new Set();
+    this.ticks = 0;
     this.scroll = ScrollHandle.new();
     this.input = InputState.new({ placeholder: "Message Claude" });
     this.input.on("submit", (_e, cx) => this.send(cx));
-    cx.timer.every(1500, (cx) => this.follow(cx));
-    this.follow(cx);
+    cx.spawn(async (cx) => {
+      this.config = JSON.parse((await readTextFile(`${root()}/config.json`).catch(() => null)) ?? "null");
+      this.tick(cx);
+    });
+    cx.timer.every(1000, (cx) => this.tick(cx));
   }
 
-  // Follows the focused terminal when it is a kodr-agent one; keeps the last one otherwise
-  // (focus moves to this pane while you type).
-  follow(cx) {
+  status() {
+    return agents().find((a) => a.address === this.target)?.status ?? "idle";
+  }
+
+  // Follows the focused terminal when it runs a Kodr session; keeps the last one otherwise
+  // (focus moves to this pane while you type). Refreshes every second while the agent works.
+  tick(cx) {
+    if (!this.config) return;
     const t = focused()?.terminal;
-    if (!t || t === this.target) return;
+    this.ticks++;
+    if (t && t !== this.target) {
+      cx.spawn(async (cx) => {
+        if (!(await readTextFile(`${termDir(t)}/session.json`).catch(() => null)) || focused()?.terminal !== t) return;
+        this.target = t;
+        this.view = null;
+        this.refresh(cx);
+      });
+      return;
+    }
+    const busy = ["working", "blocked"].includes(this.status());
+    if (this.target && (busy || this.dirty || this.ticks % 5 === 0)) this.refresh(cx);
+  }
+
+  refresh(cx) {
+    if (this.loading) { this.dirty = true; return; }
+    this.loading = true;
+    this.dirty = false;
+    const t = this.target;
     cx.spawn(async (cx) => {
-      const text = await readTextFile(`${viewDir(t)}/view.json`).catch(() => null);
-      if (!text || focused()?.terminal !== t) return;
-      this.watching?.cancel();
-      this.target = t;
-      this.apply(text);
-      this.watch(t, cx);
+      try {
+        const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-feed.mjs`, t]);
+        const next = r.code === 0 ? JSON.parse(r.stdout) : null;
+        if (next && !next.none && this.target === t) {
+          const grew = JSON.stringify(next.rows.at(-1)) !== JSON.stringify(this.view?.rows?.at(-1)) || next.rows.length !== this.view?.rows?.length;
+          this.view = next;
+          if (grew) this.stick = true;
+        }
+      } catch {}
+      finally { this.loading = false; cx.notify(); }
+    });
+  }
+
+  answer(id, allow, cx) {
+    const t = this.target;
+    cx.spawn(async (cx) => {
+      await writeTextFile(`${termDir(t)}/asks/${id}.ans.json`, decision(allow), null).catch(() => {});
+      this.dirty = true;
       cx.notify();
     });
   }
 
-  watch(t, cx) {
-    cx.spawn(async (cx) => {
-      while (this.target === t) {
-        this.watching = watchFolder(viewDir(t));
-        await this.watching;
-        if (this.target !== t) return;
-        const text = await readTextFile(`${viewDir(t)}/view.json`).catch(() => null);
-        if (text && this.target === t) { this.apply(text); cx.notify(); }
-      }
-    });
-  }
-
-  apply(text) {
-    let next;
-    try { next = JSON.parse(text); } catch { return; } // caught mid-rename; the next change rereads
-    this.view = next;
-    this.stick = true;
-  }
-
-  post(cmd, cx) {
-    if (!this.target) return;
-    const file = `${viewDir(this.target)}/inbox/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
-    cx.spawn(async () => { await writeTextFile(file, JSON.stringify(cmd), null); });
-  }
-
   send(cx) {
     const text = this.input.value().trim();
-    if (!text) return;
-    this.post({ type: "say", text }, cx);
+    if (!text || !this.target) return;
+    const t = this.target;
     this.input.set_value("");
-    cx.notify();
+    cx.spawn(async (cx) => { await hc(["send", t, text]); this.dirty = true; cx.notify(); });
+  }
+
+  interrupt(cx) {
+    const t = this.target;
+    cx.spawn(async () => { await hc(["interrupt", t]); });
   }
 
   toggle(key, cx) {
@@ -114,8 +136,8 @@ export default class KodrChat extends View {
         .child(div().text_size(12.5).text_color(t.foreground).child(`Allow ${r.name}?`))
         .child(div().text_size(12).text_color(t.muted).child(r.summary))
         .child(h_flex().gap(6)
-          .child(this.button(`allow-${r.id}`, "Allow", t, true, (cx) => this.post({ type: "answer", id: r.ask.id, allow: true }, cx)))
-          .child(this.button(`deny-${r.id}`, "Deny", t, false, (cx) => this.post({ type: "answer", id: r.ask.id, allow: false }, cx))))));
+          .child(this.button(`allow-${r.id}`, "Allow", t, true, (cx) => this.answer(r.ask.id, true, cx)))
+          .child(this.button(`deny-${r.id}`, "Deny", t, false, (cx) => this.answer(r.ask.id, false, cx))))));
   }
 
   // A finished run of 2+ tools folds into one line, like Kodr's "Worked for" row.
@@ -141,7 +163,7 @@ export default class KodrChat extends View {
       .replace(/(\d+) files? changed/, (_m, n) => `${n} file${n === "1" ? "" : "s"}`)
       .replace(/, (\d+) insertions?\(\+\)/, " +$1")
       .replace(/, (\d+) deletions?\(-\)/, " −$1");
-    const parts = [`${r.error ? "Stopped" : "Done"} in ${(r.ms / 1000).toFixed(1)}s`, stat, r.checkpoint?.slice(0, 7)];
+    const parts = [r.ms != null ? `Done in ${(r.ms / 1000).toFixed(1)}s` : "Done", stat, r.checkpoint?.slice(0, 7)];
     const checks = { running: ["checks running", t.working], pass: ["checks pass", t.done], fail: ["checks failed", t.blocked] }[r.checks];
     return h_flex().h(22).gap(6).items_center().text_size(11.5).text_color(r.error ? t.blocked : t.dim)
       .child(parts.filter(Boolean).join(" · "))
@@ -176,7 +198,7 @@ export default class KodrChat extends View {
 
   render(cx) {
     const t = theme(), v = this.view;
-    const status = v?.status ?? "idle";
+    const status = v ? this.status() : "idle";
     const items = v ? this.items(v.rows, t) : [];
     items.push(div().id("bottom").h(12));
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
@@ -188,10 +210,10 @@ export default class KodrChat extends View {
           .child(v ? [v.model, this.target].filter(Boolean).join(" · ") : "")))
       .child(v
         ? v_flex().id("kodr-rows").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(16).children(items)
-        : v_flex().flex_1().p(16).text_color(t.dim).text_size(12.5).child("Focus a kodr-agent terminal to see its chat here."))
+        : v_flex().flex_1().p(16).text_color(t.dim).text_size(12.5).child("Focus a Claude terminal started with Kodr’s settings to see its chat here."))
       .when(Boolean(v), (el) => el.child(h_flex().flex_none().px(16).py(8).gap(8).items_center().bg(t.chrome).border_t(1).border_color(t.border)
         .child(Input.new(this.input).flex_1().h(30).px(10).rounded(3).border_1().border_color(t.border).bg(t.background).text_size(13))
         .when(status === "working" || status === "blocked", (el) =>
-          el.child(this.button("stop", "Stop", t, false, (cx) => this.post({ type: "interrupt" }, cx))))));
+          el.child(this.button("stop", "Stop", t, false, (cx) => this.interrupt(cx))))));
   }
 }

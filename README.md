@@ -1,10 +1,18 @@
-# kodr-herdr (spike)
+# kodr-herdr
 
-Structured Claude chat inside herdr, without the T3 Code fork.
+Kodr on herdr: Claude Code's own terminal, with a structured chat beside it, a checkpoint per
+turn, checks Kodr runs (not the agent), and a review queue.
 
-- `sidecar/kodr-agent.mjs`: one headless Claude session (Agent SDK). Writes `~/.kodr-herdr/t/<terminal>/view.json`, reads `inbox/*.json` (`say`, `answer`, `interrupt`) or typed lines, reports state over OSC 7501.
-- `mod/kodr-chat`: herdr mod that renders that view beside the focused kodr terminal, with a composer and Allow/Deny.
+- `hooks/kodr-hook.mjs`: Claude Code hooks, loaded only via `claude --settings ~/.kodr-herdr/claude-settings.json`.
+  SessionStart maps the herdr terminal to its session; PermissionRequest puts the ask on the chat card
+  (the terminal prompt still works); Stop checkpoints to `refs/kodr/checkpoints/<session>/<n>` and runs
+  `.kodr/checks.json` from the session's base commit in a temp worktree (`hooks/kodr-verify.mjs`).
+- `feed/kodr-feed.mjs`: the transcript's tail as chat rows, for the mod.
+- `mod/kodr-chat`: the chat pane. `mod/kodr-review`: the review queue (sets herdr's agent order).
+- `herdr/themes/kodr-zed.json`, `herdr/layout-kodr.json`: the Zed-style look.
 
-Run: `cd sidecar && npm i`, copy `mod/kodr-chat` to `~/.config/herdr-app/mods/`, then in herdr:
-`herdr-app do tab.new '{"name":"claude","argv":["node","<this repo>/sidecar/kodr-agent.mjs","--cwd","<project>"]}'`
-and `herdr-app do pane.split '{"direction":"right","mod":"kodr-chat"}'`.
+Install: `node bin/install.mjs`, then start a session:
+`herdr-app do tab.new '{"name":"claude","argv":["claude","--settings","~/.kodr-herdr/claude-settings.json"]}'`
+and open the review with `herdr-app do tab.new '{"name":"Review","mod":"kodr-review"}'`.
+
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`.

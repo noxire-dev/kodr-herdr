@@ -2,7 +2,7 @@
 // reviewed it, and the checks Kodr ran (not the agent). Sets herdr's agent order to match.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, home, readTextFile, writeTextFile, exec, run, setAgentOrder, theme, nextCommand, settings } from "herdr";
+import { agents, home, readTextFile, writeTextFile, exec, hc, run, setAgentOrder, theme, nextCommand, settings } from "herdr";
 
 const dirOf = (address) => `${home()}/.kodr-herdr/t/${address}`;
 const MAX_LINES = 3000;
@@ -41,11 +41,17 @@ export default class KodrReview extends View {
     cx.spawn(async (cx) => {
       try {
         const items = [];
-        for (const a of agents().filter((x) => x.app === "kodr")) {
-          const text = await readTextFile(`${dirOf(a.address)}/view.json`).catch(() => null);
-          let v = null;
-          try { v = text && JSON.parse(text); } catch {}
-          if (v) items.push({ a, v, rank: rank(a, v) });
+        for (const a of agents()) {
+          const d = dirOf(a.address);
+          const session = await readTextFile(`${d}/session.json`).catch(() => null);
+          if (!session) continue;
+          let v;
+          try { v = JSON.parse(session); } catch { continue; }
+          let turns = [];
+          try { turns = JSON.parse((await readTextFile(`${d}/turns.json`).catch(() => null)) ?? "{}").turns ?? []; } catch {}
+          v.latest = turns.at(-1) ?? null;
+          v.reviewed = ((await readTextFile(`${d}/reviewed`).catch(() => null)) ?? "").trim() || null;
+          items.push({ a, v, rank: rank(a, v) });
         }
         items.sort((x, y) => x.rank - y.rank || y.a.seq - x.a.seq);
         this.items = items;
@@ -88,15 +94,18 @@ export default class KodrReview extends View {
     });
   }
 
-  post(address, cmd, cx) {
-    const file = `${dirOf(address)}/inbox/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
-    cx.spawn(async () => { await writeTextFile(file, JSON.stringify(cmd), null); });
+  setReviewed(address, sha, cx) {
+    const file = `${dirOf(address)}/reviewed`;
+    cx.spawn(async () => {
+      const prev = await readTextFile(file).catch(() => null);
+      await writeTextFile(file, sha, prev).catch(() => {});
+    });
   }
 
   markReviewed(cx) {
     const it = this.current();
     if (!it?.v.latest) return;
-    this.post(it.a.address, { type: "reviewed", sha: it.v.latest.sha }, cx);
+    this.setReviewed(it.a.address, it.v.latest.sha, cx);
     it.v.reviewed = it.v.latest.sha;
     it.rank = rank(it.a, it.v);
     this.next(cx);
@@ -108,7 +117,8 @@ export default class KodrReview extends View {
     if (!failed?.length) return;
     const text = "Kodr ran the project's checks on your last checkpoint and these failed. Fix them:\n\n" +
       failed.map((r) => `${r.name}:\n\`\`\`\n${r.tail.trim()}\n\`\`\``).join("\n\n");
-    this.post(it.a.address, { type: "say", text }, cx);
+    const t = it.a.address;
+    cx.spawn(async () => { await hc(["send", t, text]); });
   }
 
   next(cx) {
@@ -127,7 +137,7 @@ export default class KodrReview extends View {
   entry(it, t) {
     const { a, v } = it;
     const color = [t.blocked, t.blocked, t.done, t.working, t.dim][it.rank];
-    const ask = [...v.rows].reverse().find((r) => r.kind === "user")?.text ?? "No messages yet";
+    const ask = a.title || "Claude Code";
     const meta = [v.latest?.stat?.replace(/ changed.*$/, "").replace(/ files?/, (m) => m), v.latest?.checks && `checks ${v.latest.checks}`]
       .filter(Boolean).join(" · ");
     const selected = a.address === this.selected;
@@ -155,11 +165,11 @@ export default class KodrReview extends View {
 
   detail(t) {
     const it = this.current();
-    if (!it) return v_flex().flex_1().p(16).text_color(t.dim).child("No kodr sessions yet. Start one and it shows up here.");
+    if (!it) return v_flex().flex_1().h_full().p(16).text_color(t.dim).child("No kodr sessions yet. Start one and it shows up here.");
     const { a, v } = it;
     const failed = v.latest?.results?.filter((r) => !r.ok) ?? [];
     const mono = settings().font_family ?? "monospace";
-    return v_flex().flex_1().min_w(0).min_h(0)
+    return v_flex().flex_1().h_full().min_w(0).min_h(0)
       .child(h_flex().h(32).flex_none().px(12).gap(8).items_center().bg(t.chrome).border_b(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(`${a.space_name} / ${a.tab_name}`))
         .child(this.button("open", "Open chat", t, false, () => run("agent.focus", { terminal: a.address })))
@@ -183,7 +193,7 @@ export default class KodrReview extends View {
   render(cx) {
     const t = theme();
     return h_flex().id("kodr-review").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
-      .child(v_flex().w(300).flex_none().min_h(0).bg(t.chrome).border_r(1).border_color(t.border)
+      .child(v_flex().w(300).h_full().flex_none().min_h(0).bg(t.chrome).border_r(1).border_color(t.border)
         .child(h_flex().h(32).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
           .child(div().flex_1().font_semibold().child("Review"))
           .child(div().text_size(11.5).text_color(t.dim).child(`${this.items.filter((i) => i.rank < 3).length} open`))

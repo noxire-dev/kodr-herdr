@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// Installs Kodr into herdr-app: the mods, the theme, and a Claude settings file with Kodr's hooks.
+// Claude reads the hooks only when started with `claude --settings ~/.kodr-herdr/claude-settings.json`,
+// so the user's own ~/.claude/settings.json is never touched.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..").replace(/\\/g, "/");
+const home = path.join(os.homedir(), ".kodr-herdr");
+const app = process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config", "herdr-app");
+const node = process.execPath.replace(/\\/g, "/");
+
+function which(cmd) {
+  try {
+    return execFileSync(process.platform === "win32" ? "where" : "which", [cmd], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/)[0].trim();
+  } catch { return null; }
+}
+const hc = which("hc") ?? (process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs", "herdr-core", "hc.exe")) ?? "hc";
+
+const hook = (event, timeout) => ({ type: "command", command: `"${node}" "${root}/hooks/kodr-hook.mjs" ${event}`, timeout });
+const settings = {
+  env: { KODR_HC: hc.replace(/\\/g, "/") },
+  hooks: {
+    SessionStart: [{ hooks: [hook("session", 10)] }],
+    PermissionRequest: [{ hooks: [hook("ask", 1800)] }],
+    Stop: [{ hooks: [hook("stop", 60)] }],
+  },
+};
+
+fs.mkdirSync(home, { recursive: true });
+fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(settings, null, 2));
+fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node }, null, 2));
+for (const mod of ["kodr-chat", "kodr-review"]) {
+  const to = path.join(app, "mods", mod);
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.cpSync(path.join(root, "mod", mod), to, { recursive: true });
+}
+fs.cpSync(path.join(root, "herdr", "themes", "kodr-zed.json"), path.join(app, "themes", "kodr-zed.json"));
+
+const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/")];
+console.log(`installed. Start a Kodr session in herdr:\n  herdr-app do tab.new '${JSON.stringify({ name: "claude", argv: launch })}'`);
