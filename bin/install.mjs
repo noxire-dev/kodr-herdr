@@ -55,7 +55,7 @@ fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(global 
 // Bypass is offered in the mode menu (the Shift+Tab cycle) but never the default.
 const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/"), "--allow-dangerously-skip-permissions"];
 fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/"), hc: hc.replace(/\\/g, "/"), launch }, null, 2));
-for (const mod of ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions"]) {
+for (const mod of ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission"]) {
   const to = path.join(app, "mods", mod);
   fs.rmSync(to, { recursive: true, force: true });
   fs.cpSync(path.join(root, "mod", mod), to, { recursive: true });
@@ -73,7 +73,7 @@ programs.programs = { ...(programs.programs ?? {}), "claude-kodr": { name: "Clau
 fs.writeFileSync(programsFile, JSON.stringify(programs, null, 2));
 
 // Kodr's keys, only while the kodr layout shows, and only where the person hasn't bound the key there.
-const KEYS = { "ctrl-shift-j": "kodr-pane.toggle", "ctrl-shift-r": "kodr-pane.review", "ctrl-shift-m": "kodr-chat.modes", "ctrl-shift-h": "mod.open:kodr-sessions" };
+const KEYS = { "ctrl-shift-j": "kodr-pane.toggle", "ctrl-shift-r": "kodr-pane.review", "ctrl-shift-m": "kodr-chat.modes", "ctrl-shift-h": "mod.open:kodr-sessions", "ctrl-shift-g": "kodr-pane.mission" };
 const keysFile = path.join(app, "keys.json");
 let keys = null;
 try { keys = JSON.parse(fs.readFileSync(keysFile, "utf8")); } catch {}

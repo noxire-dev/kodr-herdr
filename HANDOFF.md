@@ -23,8 +23,15 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   space's folder first, filter, Enter resumes with config.launch + `--resume` in the folder's space (or a new space), an open one
   goes to its tab, a gone folder can't be picked, one written in the last 2 minutes warns it may be open elsewhere.
 
-## Next (user approved)
-1. Mission control on Rinai (GitHub-issues board, repo `gh-rinai`): issues/PRs panel for the focused repo.
+- Mission control (Ctrl+Shift+G, `kodr-pane.mission`): `mod/kodr-mission` tab, the Rinai board of the shown space's repo
+  via `feed/kodr-mission.mjs` (`gh rinai api GET /board`, one read; brief, claim, move). Sections in `sections.js`
+  (check: `node mod/kodr-mission/sections.check.mjs`). Start = claim + a Claude tab told to run `gh rinai brief N`, labelled
+  `rinai.issue=owner/repo#N`, which is how a card shows its agent's live status. Design agreed with the Rinai agent (867fb275):
+  rinai.dev has no per-card agent record (no-DB rule); the cross-tool signal is the agent's `yap doing "#N ..."`.
+  Not exercised: Start's claim and Move against the real board (they write to GitHub); the labelled-agent half was.
+
+## Next
+Nothing approved beyond this. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
 Skipped on purpose: usage meter, Herdr Zoo.
 
 ## Files that matter
