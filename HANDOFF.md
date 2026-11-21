@@ -143,6 +143,10 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   report shown in the chat. It also ran `yap go --help`, which started an old draft t11 (goal 7, escalated, harmless):
   filed on yap's board (#53). Proposed to yap (#52): the goal's report goes to the session that asked, so it wakes.
 
+- Published (3978bec): github.com/noxire-dev/kodr-herdr, public, one squashed commit from `bin/publish.mjs`
+  (working notes left out, noreply author). README has demo screenshots (docs/screenshots/, sidebar cropped).
+  To publish again: `node bin/publish.mjs "<message>" --push` (a new commit on the public history).
+
 ## Next
 Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026-11-21):
 1. ~~Fix: a plain shell pane offers Terminal | Chat and opens an empty chat~~ done: Kodr's SessionEnd hook marks session.json
