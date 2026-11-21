@@ -38,7 +38,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   ticket in its own worktree, a fresh reviewer checks it, and merges pass the repo's gate.
   Data: `feed/kodr-crew.mjs` reads the daemon's `/api/state`. A fixture chat can stand in for the daemon with
   `crew-state.json` in its `~/.kodr-herdr/t/<name>/` folder. Agents hear about the crew at SessionStart when yap is
-  installed.
+  installed. yap also sends the crew's report to the session that handed the goal off, and wakes it. The chat folds that
+  report into the goal's card, or shows it as a "Crew report" when the goal has no card there (handed off from the
+  terminal, say).
 - Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).
