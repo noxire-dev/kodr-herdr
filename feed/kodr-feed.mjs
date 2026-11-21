@@ -46,6 +46,7 @@ function parse(s) {
     if ((m = /^New note on the board, #(\d+) from (.+?): ([\s\S]*)$/.exec(s))) return { kind: "yap", dir: "in", type: "note", note: m[1], ...who(m[2]), text: m[3] };
     // yap's crew reporting on a goal this session handed it.
     if ((m = /^The crew merged goal (\d+), which you handed it: ([\s\S]*)$/.exec(s))) return { kind: "yap", dir: "in", type: "goal", goal: Number(m[1]), from: "the crew", sender: null, text: m[2] };
+    if ((m = /^Goal (\d+), which you handed the crew, is stuck and needs a human: ([\s\S]*)$/.exec(s))) return { kind: "yap", dir: "in", type: "stuck", goal: Number(m[1]), from: "the crew", sender: null, text: m[2] };
     return { kind: "yap", dir: "in", type: "say", from: "yap", sender: null, text: s };
   }
 }
@@ -292,7 +293,7 @@ export function feed(t) {
   const { mode, live } = screen(t);
   // The crew's report on a goal whose card is in this chat is already on that card: one copy.
   const carded = new Set(rows.filter((r) => r.kind === "crew").map((r) => r.goal));
-  const shown = rows.filter((r) => !(r.type === "goal" && carded.has(r.goal)));
+  const shown = rows.filter((r) => !((r.type === "goal" || r.type === "stuck") && carded.has(r.goal)));
   return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, reviewed, latest, todos, rows: shown.slice(-MAX_ROWS) };
 }
 
@@ -440,6 +441,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const rr = feed(t).rows;
     fs.rmSync(d, { recursive: true, force: true });
     assert.deepEqual(rr.filter((r) => r.type === "goal").map((r) => r.goal), [40]); // 12 has a card: no second copy
+    // A handed-off goal stuck on a ticket (yap 07b68d4): its own urgent type, not the landing report.
+    const stuck = "Messages for you through yap:\n- Goal 41, which you handed the crew, is stuck and needs a human: t9 \"Picker remembers the choice\": still failing after 4 rounds. `yap show 9` has the story.";
+    assert.deepEqual(yapMessages(stuck).map((m) => [m.type, m.goal, m.from, m.text]),
+      [["stuck", 41, "the crew", "t9 \"Picker remembers the choice\": still failing after 4 rounds. `yap show 9` has the story."]]);
     console.log("feed: ok");
   } else {
     // Crew cards carry the crew's live state: one read of yap's daemon, only when the chat has one.
