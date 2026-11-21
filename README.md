@@ -38,7 +38,19 @@ review queue. Node only; Windows and macOS.
   `~/.kodr-herdr/config.json` (or `KODR_REVIEW_MODEL`). The review never merges. After a clean review of the latest commit
   the card offers **Open PR** (pushes the branch, opens a PR into the default branch that closes the issue), **Push to PR**
   when the branch moved on, then **Squash and merge** (`gh pr merge --squash --match-head-commit`, the reviewed commit only),
-  then Move to Done. `kodr-mission.open-<N>` opens a card.
+  then Move to Done (Squash and merge moves it itself). After a merge the card's worktree and branch (local and on origin)
+  go, and its Claude is ended, unless they hold work the merge doesn't (uncommitted changes, commits after the merged one):
+  then the card says why they were kept. **Send to its Claude** arms review rounds: when that Claude's turn ends (the
+  Stop hook), the review runs again, and what's left goes back to it, up to the round limit; the card shows "Round N of M".
+  Rows and cards show the card Claude's task list (done/total) and how long its session has run.
+  Repo settings (the gear, or `kodr-mission.settings`; `~/.kodr-herdr/repos.json` by owner/repo, this machine only):
+  a **setup command** run in a new worktree before its Claude starts (the card shows it running; failed shows the output
+  with Retry setup / Start anyway), an **accept command** run in the main checkout after a card moves to Done (shown on
+  the Done card), **review rounds** (default 3), and **auto-merge**, off by default: on, a clean review of the latest
+  commit opens the PR, squash-merges it, cleans up and moves the card to Done by itself. Auto steps are logged to
+  `~/.kodr-herdr/mission.log`. `kodr-mission.open-<N>` opens a card.
+- Desktop notifications (Windows): when a Claude needs you or finishes while you're elsewhere. Per space in the
+  `Ctrl+Shift+M` menu: All, Needs me (only permissions and questions), Off.
 - Preview (`Ctrl+Shift+U`, `mod.open:kodr-preview`): the dev servers running in herdr's terminals, the shown space's
   first: any local port that answers HTTP and whose process descends from a terminal (an agent's background
   `npm run dev` included). Enter opens it in [Deft](../../zen-agent), a new tab in the browser the agent drives through
@@ -60,4 +72,4 @@ Bypass is offered (the session starts with `--allow-dangerously-skip-permissions
 - `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
 - `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`, `mod/kodr-preview` (with `feed/kodr-ports.mjs`); `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`.

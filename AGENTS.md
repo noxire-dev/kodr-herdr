@@ -22,11 +22,12 @@ to install into a scratch herdr home instead). Run agents in a scratch git repo 
 (`--model haiku`); add `--permission-mode default` to see permission cards (the person's default is
 bypass). `herdr-app shot x.png` captures the window; `herdr-app status` shows mod errors. Nothing can hover or click in
 the window, so hover-only controls never show in a shot: `herdr-app do kodr-chat.hovers` draws them all (run it again
-to stop). Screenshot in a tab you open on a fixture session (`~/.kodr-herdr/t/<name>/session.json` + a transcript), never
+to stop). Mission's merge, setup and accept steps run against `noxire-dev/issues-scratch` (clone it to a scratch folder; set its
+repo settings with `node feed/kodr-mission.mjs settings <clone> '{...}'` and put them back after). Screenshot in a tab you open on a fixture session (`~/.kodr-herdr/t/<name>/session.json` + a transcript), never
 in the person's tabs, and close it after: they may be typing there.
 
 ## Checks
-`node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, and `herdr-app check mod/<name>` for each mod.
+`node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, and `herdr-app check mod/<name>` for each mod.
 
 ## Surfaces a change must hit
 Windows and macOS paths; the terminal and chat views of the same session; herdr's Agents list (a

@@ -106,15 +106,20 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   (hits per row, markMarkdown after Herdr Zoo; cases in `blocks.check.mjs`). Scripts: `kodr-chat.find:<terminal>:<query>`.
   Seen: 6 of 6, 2 of 6 scrolled up to the hit, a tool-row hit opening its turn, No matches. Ctrl+F itself not pressed (no
   keys from the agent); clicking the thread does not focus the chat, so Ctrl+F needs the message box focused first.
-- Ctrl+Shift+M menu: "Notifications in <space>" All / Needs me / Off (a9d259d), `kodr.notify.spaces`.
+- Ctrl+Shift+M menu: "Notifications in <space>" All / Needs me / Off (a9d259d), `kodr.notify.spaces`; kodr-pane filters
+  its toasts by it (`allowed` in attention.js, cases in attention.check.mjs).
+- Shepherdr gaps 3-9 (feed/kodr-mission.mjs, mod/kodr-mission/main.js, Stop hook + lib/store `roundDue`): repo settings in
+  `~/.kodr-herdr/repos.json` (gear / `kodr-mission.settings`): setup, accept, rounds (3), autoMerge (off by default).
+  Run on issues-scratch: #47 auto-merged as PR #48, worktree + branch removed (local and origin), accept pulled main.
+  #44's first try (PR #46) left the folder behind: the detached reviewer's cwd was the worktree (Windows lock). Fixed:
+  it spawns from home, and a worktree git already unregistered counts as removed. #45 planted off-by-one: round 1
+  blocker, Send, Haiku fixed + committed, the Stop hook started round 2 by itself, clean; auto-merge off, so no PR.
+  Card states shot: setup running/failed, rounds 1 / sent / 2, progress 3/5 tasks (fixture transcript: Haiku had no
+  TaskCreate), accept done/failed, settings on/off. Not seen: accept running (it took 1s), the merge box's "Kept" line
+  (the rule is in the self-check; a real keep needs a commit landing mid-merge), Start → setup → Claude in one click.
 
 ## Next
-Gaps against shepherdr, in Kodr's scope, ranked (2026-11-21, agreed order 1 → 3+4 → 5):
-1. ~~Images in chat~~ done. 2. ~~Find in chat~~ done.
-3. After merge: remove the card's worktree and branch (shepherdr keeps them only with unmerged work).
-4. Worktree setup command before the card's Claude starts (`npm ci`), per repo.
-5. Review rounds: after Send to its Claude and its next turn, re-review on its own until clean.
-6. Card progress (shepherdr: pie %, minutes left). 7. Accept command after Done. 8. Notify per space.
+Gaps against shepherdr 1-9 are done (2026-11-21).
 Then: Mission as the repo's control pane (yap board, agents' task lists, questions to @user with Reply), brief in
 `docs/brief-mission-control.md` from @kodr-chat-main; starts with the user picking stack vs tabs.
 Out of scope by AGENTS.md: assistant/tasks-from-chat, autopilot, automations, voice, web/phone app, secrets, artifacts.
