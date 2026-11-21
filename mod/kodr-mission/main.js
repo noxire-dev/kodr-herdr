@@ -26,7 +26,7 @@ const PRIORITY = { urgent: "blocked", high: "working" };
 const STATUS = { working: "Claude working", blocked: "Claude needs you", done: "Claude finished", idle: "Claude idle" };
 const REFRESH_MS = 60_000;
 const mins = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`; };
-const elapsed = (since) => { const m = Math.floor((Date.now() - since) / 60000); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`; };
+const elapsed = (since) => { const m = Math.floor((Date.now() - since) / 60000); return m < 1 ? "<1m" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`; };
 const ago = (at) => {
   const s = Math.max(0, (Date.now() - at) / 1000);
   return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
@@ -69,12 +69,13 @@ export default class KodrMission extends View {
       this.tick(cx);
     });
     cx.timer.every(2000, (cx) => this.tick(cx));
-    // "kodr-mission.open-<N>" opens that card, "kodr-mission.board" goes back (keys, scripts, agents).
+    // "kodr-mission.open-<N>" opens that card, "kodr-mission.board" goes back, "kodr-mission.settings" the repo settings.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand(), n = /^open-(\d+)$/.exec(c)?.[1];
         if (n) { this.wanted = Number(n); if (this.board) { this.open(this.wanted, cx); this.wanted = null; } }
         else if (c === "board") { this.wanted = null; this.open(null, cx); }
+        else if (c === "settings") { this.open(null, cx); this.openSettings(cx); }
       }
     });
   }
@@ -95,7 +96,7 @@ export default class KodrMission extends View {
       cx.notify();
     } else if (folder && !this.loading && Date.now() - this.at > REFRESH_MS) this.load(cx);
     else if (this.pending || this.worktrees.some((w) => w.review?.state === "running" || w.setup?.state === "running" || w.rounds?.waiting)
-      || Object.values(this.accepts).some((a) => a?.state === "running") || (this.selected != null && this.worktreeFor(this.selected))) this.loadWorktrees(cx);
+      || Object.values(this.accepts).some((a) => a?.state === "running") || this.selected != null) this.loadWorktrees(cx);
     else cx.notify(); // agent status and "updated" stay current
     if (this.board && Date.now() - (this.progressAt ?? 0) > 10_000) this.loadProgress(cx);
   }
@@ -476,15 +477,15 @@ export default class KodrMission extends View {
     if (job.state === "running") return box.child(head
       .child(div().size(8).rounded(4).bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1200 }))
       .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`${label} running… ${mins(Date.now() - job.at)}`)))
-      .child(div().text_size(11.5).text_color(t.dim).font_family("monospace").child(job.command ?? ""));
+      .when(Boolean(job.command), (el) => el.child(div().text_size(11.5).text_color(t.dim).font_family("monospace").child(job.command)));
     const failed = job.state === "error";
     return box.child(head.child(div().flex_1().text_size(12.5).font_medium().text_color(failed ? t.blocked : t.done)
-        .child(failed ? `${label} failed${job.code != null && job.code >= 0 ? ` (exit ${job.code})` : ""}` : `${label} done · ${mins(job.ms ?? 0)}`))
+        .child(failed ? `${label} failed${job.code != null && !job.error ? ` (exit ${job.code})` : ""}` : `${label} done · ${mins(job.ms ?? 0)}`))
         .children(failed ? actions : []))
       .child(div().text_size(11.5).text_color(t.dim).font_family("monospace").child(job.command ?? ""))
       .when(failed && Boolean(job.error), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(job.error)))
       .when(failed && Boolean(job.out?.trim()), (el) => el.child(div().id(`${id}-out`).max_h(160).overflow_y_scrollbar().px(8).py(6).rounded(3).bg(t.chrome)
-        .font_family("monospace").text_size(11).text_color(t.muted).child(job.out.trim().split("\n").slice(-12).join("\n"))));
+        .font_family("monospace").text_size(11).text_color(t.muted).child(job.out.trim())));
   }
 
   // The repo's own settings (~/.kodr-herdr/repos.json via the feed), behind the gear.
@@ -512,14 +513,14 @@ export default class KodrMission extends View {
       .child(field("Setup command", "Runs in a new worktree before its Claude starts. Empty: none.", this.setupInput))
       .child(field("Accept command", "Runs in this checkout after a card moves to Done. Empty: none.", this.acceptInput))
       .child(h_flex().gap(10).items_start()
-        .child(v_flex().flex_1().gap(2).child(div().text_size(12.5).text_color(t.foreground).child("Review rounds"))
+        .child(v_flex().flex_1().min_w(0).gap(2).child(div().text_size(12.5).text_color(t.foreground).child("Review rounds"))
           .child(div().text_size(11.5).text_color(t.dim).child("After Send to its Claude, the review runs again when its turn ends, up to this many rounds.")))
         .child(h_flex().gap(4).items_center()
           .child(this.button("m-r-less", "−", t, "plain", (cx) => save({ rounds: st.rounds - 1 }, cx), Boolean(this.busy) || st.rounds <= 1))
           .child(div().w(22).text_size(12.5).text_color(t.foreground).text_center().child(String(st.rounds)))
           .child(this.button("m-r-more", "+", t, "plain", (cx) => save({ rounds: st.rounds + 1 }, cx), Boolean(this.busy) || st.rounds >= 10))))
       .child(h_flex().gap(10).items_start()
-        .child(v_flex().flex_1().gap(2).child(div().text_size(12.5).text_color(t.foreground).child("Auto-merge"))
+        .child(v_flex().flex_1().min_w(0).gap(2).child(div().text_size(12.5).text_color(t.foreground).child("Auto-merge"))
           .child(div().text_size(11.5).text_color(st.autoMerge ? t.working : t.dim).child(st.autoMerge
             ? "On: a clean review of the latest commit opens the PR and squash-merges it, then moves the card to Done."
             : "Off: you open and merge each PR yourself.")))
@@ -532,11 +533,15 @@ export default class KodrMission extends View {
   }
 
   openSettings(cx) {
-    const st = this.repoSettings ?? {};
-    this.setupInput.set_value(st.setup ?? "");
-    this.acceptInput.set_value(st.accept ?? "");
+    const fill = (st) => { this.setupInput.set_value(st?.setup ?? ""); this.acceptInput.set_value(st?.accept ?? ""); };
+    fill(this.repoSettings);
     this.settingsOpen = true; this.note = null;
     cx.notify();
+    // Read them again: the file may have changed outside the panel (another window, the feed's CLI).
+    cx.spawn(async (cx) => {
+      try { this.repoSettings = await this.feed("settings", this.folder); fill(this.repoSettings); } catch {}
+      cx.notify();
+    });
   }
 
   message(t, text, color = t.dim) {
@@ -597,7 +602,7 @@ export default class KodrMission extends View {
             .child(this.mark(t, card, agent)).child(div().text_size(12.5).text_color(agent.status === "blocked" ? t.blocked : t.foreground).child(STATUS[agent.status])))
           .when(Boolean(this.progressLine(agent)), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(this.progressLine(agent))))
           .child(this.button("m-go", "Go to it", t, "primary", () => run("agent.focus", { terminal: agent.terminal })))))
-        .when(!agent && card.column !== "done" && !(this.pending?.n === card.number), (el) => el.child(div().pt(4).child(
+        .when(!agent && card.column !== "done" && !(this.pending?.n === card.number) && !["running", "error"].includes(wt?.setup?.state), (el) => el.child(div().pt(4).child(
           this.button("m-start", this.busy === "start" ? "Starting…" : wt ? "Start a Claude in its worktree" : "Start a Claude in a new worktree", t, "primary", (cx) => this.start(card, cx), Boolean(this.busy)))))
         .when(Boolean(wt?.setup) && !agent, (el) => el.child(this.jobView(t, "m-setup", wt.setup, "Setup", [
           this.button("m-setup-retry", this.busy === "setup" ? "Running…" : "Retry setup", t, "plain", (cx) => this.retrySetup(card, wt, cx), Boolean(this.busy)),

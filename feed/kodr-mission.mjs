@@ -150,7 +150,7 @@ async function startReview(wt, n, auto = false) {
   const env = { ...process.env };
   delete env.HC_TERMINAL_ID; // Kodr's hooks stay out of the reviewer's session
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "review-run", wt, n, String(round)],
-    { cwd: wt, env, detached: true, stdio: "ignore", windowsHide: true });
+    { cwd: os.homedir(), env, detached: true, stdio: "ignore", windowsHide: true }); // not in wt: Windows locks a process's cwd
   const { rounds: limit } = await settings(wt).catch(() => DEFAULTS);
   fs.writeFileSync(file, JSON.stringify({ state: "running", pid: child.pid, at: Date.now(), round, limit }));
   if (auto) log({ wt, n: Number(n), action: "review round", round });
@@ -227,7 +227,7 @@ async function afterDone(main, n, move = true) {
   if (move) await gh(main, ["move", String(n), "done"]).catch((e) => log({ n: Number(n), action: "move done", error: e.message }));
   const { accept } = await settings(main);
   if (!accept) return { none: true };
-  const r = startJob(await acceptFile(main, n), "accept-run", [main, String(n)]);
+  const r = startJob(await acceptFile(main, n), "accept-run", [main, String(n)], accept);
   log({ n: Number(n), action: "accept", command: accept, ...r });
   return r;
 }
@@ -300,7 +300,7 @@ async function mergePr(wt, terminal) {
   const pr = { ...w.pr, merged: true, mergedAt: Date.now() };
   fs.writeFileSync(w.prPath, JSON.stringify(pr));
   const done = await cleanup(wt, w.head, terminal).catch((e) => ({ kept: String(e?.message ?? e) }));
-  if (done.kept) fs.writeFileSync(w.prPath, JSON.stringify({ ...pr, kept: done.kept }));
+  if (done.kept && fs.existsSync(path.dirname(w.prPath))) fs.writeFileSync(w.prPath, JSON.stringify({ ...pr, kept: done.kept }));
   return { ...pr, cleanup: done };
 }
 
@@ -333,13 +333,13 @@ const log = (entry) => { try { fs.appendFileSync(path.join(KODR, "mission.log"),
 
 // ---- the repo's own commands (setup in a new worktree, accept after Done), detached, output kept
 
-function startJob(file, verb, args) {
+function startJob(file, verb, args, command) {
   const now = readState(file);
   if (now?.state === "running" && alive(now.pid)) return { error: "It's already running." };
   const env = { ...process.env };
   delete env.HC_TERMINAL_ID;
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), verb, ...args], { env, detached: true, stdio: "ignore", windowsHide: true });
-  fs.writeFileSync(file, JSON.stringify({ state: "running", pid: child.pid, at: Date.now() }));
+  fs.writeFileSync(file, JSON.stringify({ state: "running", pid: child.pid, at: Date.now(), command }));
   child.unref();
   return { ok: true };
 }
@@ -363,7 +363,7 @@ function runCommand(command, cwd, file) {
       resolve(s);
     };
     child.on("error", (e) => done(-1, String(e.message)));
-    child.on("close", (code) => done(code ?? -1));
+    child.on("close", (code) => done(code == null ? -1 : code | 0)); // Windows reports some codes unsigned (npm: 4294963238 = -4058)
   });
 }
 const setupFile = async (wt) => path.join(await git(wt, ["rev-parse", "--absolute-git-dir"]), "kodr-setup.json");
@@ -387,7 +387,12 @@ async function cleanup(wt, mergedHead, terminal) {
   // Its Claude's work is merged: end it, or its folder can't go (Windows) or goes from under it.
   if (terminal) { await hcRun(["kill", terminal]).catch(() => {}); await new Promise((r) => setTimeout(r, 1500)); }
   try { await git(main, ["worktree", "remove", "--force", wt]); }
-  catch (e) { return { kept: `git couldn't remove the folder: ${e.message}` }; }
+  catch (e) {
+    // git unregisters it before deleting files; a locked file (Windows) leaves the folder behind.
+    if (parseWorktrees(await git(main, ["worktree", "list", "--porcelain"])).some((w) => w.path.toLowerCase() === wt.toLowerCase().replace(/\\/g, "/")))
+      return { kept: `git couldn't remove the folder: ${e.message}` };
+    try { fs.rmSync(wt, { recursive: true, force: true }); } catch {}
+  }
   await git(main, ["branch", "-D", branch]).catch(() => {});
   await git(main, ["push", "--quiet", "origin", "--delete", branch]).catch(() => {}); // GitHub may have deleted it already
   log({ wt, action: "removed worktree", branch });
@@ -467,7 +472,7 @@ async function main([verb, cwd, n, col, ...rest]) {
   if (verb === "merge") return await mergePr(cwd, n);
   if (verb === "settings") return await settings(cwd, n);
   if (verb === "progress") return progress([cwd, n, col, ...rest].filter(Boolean));
-  if (verb === "setup") { const { setup } = await settings(cwd); return setup ? startJob(await setupFile(cwd), "setup-run", [cwd]) : { none: true }; }
+  if (verb === "setup") { const { setup } = await settings(cwd); return setup ? startJob(await setupFile(cwd), "setup-run", [cwd], setup) : { none: true }; }
   if (verb === "setup-run") { await runCommand((await settings(cwd)).setup, cwd, await setupFile(cwd)); return { ok: true }; }
   if (verb === "accept" && /^\d+$/.test(n ?? "")) return await afterDone(cwd, n, false);
   if (verb === "accept-run" && /^\d+$/.test(n ?? "")) { await runCommand((await settings(cwd)).accept, cwd, await acceptFile(cwd, n)); return { ok: true }; }
