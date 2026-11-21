@@ -34,13 +34,18 @@ review queue. Node only; Windows and macOS.
   the card offers **Open PR** (pushes the branch, opens a PR into the default branch that closes the issue), **Push to PR**
   when the branch moved on, then **Squash and merge** (`gh pr merge --squash --match-head-commit`, the reviewed commit only),
   then Move to Done. `kodr-mission.open-<N>` opens a card.
+- Preview (`Ctrl+Shift+U`, `mod.open:kodr-preview`): the dev servers running in herdr's terminals, the shown space's
+  first: any local port that answers HTTP and whose process descends from a terminal (an agent's background
+  `npm run dev` included). Enter opens it in [Deft](../../zen-agent), a new tab in the browser the agent drives through
+  Deft's MCP tools, so both of you see the same page; Ctrl+Enter or **Browser** opens the default browser instead.
+  `feed/kodr-ports.mjs` does the scan and the Deft call. Deft reaches Kodr sessions as a user-scope MCP server; Kodr adds nothing.
 
 `.kodr/checks.json`: `{ "setup": "npm ci", "pin": ["test/**", "**/*.test.js"], "checks": [{ "name": "test", "run": "npm test" }] }`.
 Pinned paths are put back as the base commit has them before the checks run, so editing a test can't make it pass.
 Bypass is offered (the session starts with `--allow-dangerously-skip-permissions`) but never the default.
 
 ## Keys (kodr layout)
-- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes.
+- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes. `Ctrl+Shift+U`: Preview.
 - The installer adds these to `keys.json` under `layout:kodr`, only where the key is free.
 - Task lists need `CLAUDE_CODE_ENABLE_TASKS=true` in Claude's environment.
 
@@ -48,6 +53,6 @@ Bypass is offered (the session starts with `--allow-dangerously-skip-permissions
 - `hooks/kodr-hook.mjs`: SessionStart, PermissionRequest and Stop hooks, loaded only via
   `claude --settings ~/.kodr-herdr/claude-settings.json`. `kodr-verify.mjs` runs checks detached.
 - `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
-- `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`; `herdr/` theme and layout.
+- `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`, `mod/kodr-preview` (with `feed/kodr-ports.mjs`); `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`.
