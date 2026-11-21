@@ -76,6 +76,7 @@ export default class KodrChat extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "fork-toggle") this.toggleFork(cx);
+        else if (c === "notify-toggle") this.toggleNotify(cx);
         else if (c === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); }
         else if (c.startsWith("mode-") && modeOf(c.slice(5))) this.setMode(c.slice(5), cx);
       }
@@ -434,6 +435,9 @@ export default class KodrChat extends View {
 
   forkOn() { return shared("kodr.chat.fork") ?? true; }
   toggleFork(cx) { setShared("kodr.chat.fork", !this.forkOn()); cx.notify(); }
+  // Read by kodr-toast: a Windows notification too, when Herdr isn't the window in front.
+  notifyOn() { return shared("kodr.notify.desktop") ?? true; }
+  toggleNotify(cx) { setShared("kodr.notify.desktop", !this.notifyOn()); cx.notify(); }
 
   // A new session holding everything before this message, resumed in a new tab; the message waits in
   // that chat's box to be edited and sent. The original conversation is left as it was.
@@ -618,7 +622,13 @@ export default class KodrChat extends View {
         .child(div().w(14).pt(1).flex_none().child(this.forkOn() ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
         .child(v_flex().flex_1().gap(1)
           .child(div().text_size(12.5).text_color(t.foreground).child("Fork from a message"))
-          .child(div().text_size(11.5).text_color(t.dim).child("Branch at any of your messages, in a new tab"))));
+          .child(div().text_size(11.5).text_color(t.dim).child("Branch at any of your messages, in a new tab"))))
+      .child(h_flex().id("opt-notify").px(10).py(6).gap(10).items_start().cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.toggleNotify(cx))
+        .child(div().w(14).pt(1).flex_none().child(this.notifyOn() ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
+        .child(v_flex().flex_1().gap(1)
+          .child(div().text_size(12.5).text_color(t.foreground).child("Desktop notifications"))
+          .child(div().text_size(11.5).text_color(t.dim).child("When a Claude needs you and Herdr isn't in front"))));
   }
 
   menuView(t) {

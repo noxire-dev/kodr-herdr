@@ -12,10 +12,15 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
 
 - Fork from a message: hover a user message, "Fork from here" -> `feed/kodr-fork.mjs` copies the transcript up to it under a new id, `claude --resume` in a new tab, the message waits in that chat's box. Toggle in the Ctrl+Shift+M menu (`kodr.chat.fork`, command `kodr-chat.fork-toggle`).
 
+- Desktop notifications: `mod/kodr-pane/attention.js` (check: `node mod/kodr-pane/attention.check.mjs`) spots agents turning
+  blocked, or working -> done; kodr-pane runs `feed/kodr-notify.ps1`, a Windows toast under Herdr's app id, skipped when Herdr
+  is the front window. Needed because Herdr's own toast skips the focused tab even with its window behind another app.
+  Toggle: Ctrl+Shift+M menu "Desktop notifications" (`kodr.notify.desktop`, command `kodr-chat.notify-toggle`). Windows only.
+  Seen live for done and blocked; a click relaunching herdr-app.exe hands off to the running one (exits), focus-on-click unproven.
+
 ## Next (user approved, in this order)
-1. Desktop notifications when a Claude needs you (blocked on a permission, question, done unseen).
-2. Past Claude sessions: list `~/.claude/projects/**/*.jsonl`, reopen one with `claude --resume <id>` in a new herdr tab.
-3. Mission control on Rinai (GitHub-issues board, repo `gh-rinai`): issues/PRs panel for the focused repo.
+1. Past Claude sessions: list `~/.claude/projects/**/*.jsonl`, reopen one with `claude --resume <id>` in a new herdr tab.
+2. Mission control on Rinai (GitHub-issues board, repo `gh-rinai`): issues/PRs panel for the focused repo.
 Skipped on purpose: usage meter, Herdr Zoo.
 
 ## Files that matter
@@ -27,7 +32,7 @@ Skipped on purpose: usage meter, Herdr Zoo.
 The chat view's methods share `this` with its state: a state field named like a method (`reply`) breaks render with "not a function".
 
 ## Leftovers
-Test dirs `~/.kodr-herdr/t/{tgallery,tgallery2,tempty,t1f,tyap}` and the "yap demo" tab can go.
+Test dirs `~/.kodr-herdr/t/{tgallery,tgallery2,tempty,t1f,tyap,tfork}`, tabs "yap demo", "fork test", "fork Z", and the forked `77c71621-…jsonl` in pg-a's project folder can go.
 
 ## Worth borrowing from Herdr Zoo (github.com/mysteriousHerb/herdr-zoo, mods/claude-chat/main.js)
 - Fork from any message: `fork`/`cutCopy` truncate the jsonl under a new session id; whole-session fork via `--resume --fork-session`.

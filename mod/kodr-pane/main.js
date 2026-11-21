@@ -5,12 +5,15 @@
 // Props from the app: { pane, terminal }. Command: "kodr-pane.toggle" switches the focused pane.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared } from "herdr";
+import { panes, terminals, agents, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared, shared } from "herdr";
+import { attention } from "./attention.js";
 
 const CHAT = "kodr-chat";
 const LABEL = "kodr.chat";
 const kodrHome = () => `${home()}/.kodr-herdr`;
 let lastSwap = 0; // shared by every header copy: one swap at a time
+const seen = new Map(); // agent statuses, for desktop notifications (one watcher for all copies)
+let lastWatch = 0;
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -41,6 +44,7 @@ export default class KodrPane extends View {
     });
     this.check(cx);
     cx.timer.every(3000, (cx) => this.check(cx));
+    cx.timer.every(1000, () => this.watch());
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -60,6 +64,22 @@ export default class KodrPane extends View {
         else if (this.kodr || isClaude(p)) this.toChat(p, cx);
       }
     });
+  }
+
+  // A Windows notification when an agent needs the person or finished unseen. Herdr's own toast skips
+  // the focused tab even when its window is behind another app; kodr-notify.ps1 skips it only when
+  // Herdr is the window in front. Off with "Desktop notifications" in the chat's Ctrl+Shift+M menu.
+  watch() {
+    if (Date.now() - lastWatch < 800) return; // every header copy ticks; one of them acts
+    lastWatch = Date.now();
+    const news = attention(seen, agents());
+    const c = this.config;
+    if (!news.length || !(shared("kodr.notify.desktop") ?? true) || !c?.herdrApp?.toLowerCase().endsWith(".exe")) return;
+    for (const { agent: a, kind } of news) {
+      const title = `${a.tab_name || a.title || "Claude"} ${kind === "blocked" ? "needs you" : "is done"}`;
+      exec("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", `${c.root}/feed/kodr-notify.ps1`,
+        "-Title", title, "-Body", [a.title, a.space_name].filter((x) => x && x !== "~").join(" · "), "-App", c.herdrApp.replace(/\//g, "\\")], { timeout: 10_000 }).catch(() => {});
+    }
   }
 
   me() {
