@@ -1,11 +1,12 @@
 // Dev servers running in herdr's terminals, for the Preview mod (mod/kodr-preview).
-//   node feed/kodr-ports.mjs              → { servers: [{ port, url, title, terminal, space, where, command }] }
+//   node feed/kodr-ports.mjs              → { servers: [{ port, url, title, terminal, space, where, command }], deft }
+//                                           deft: Deft (github.com/noxire-dev/zen-agent) is installed; without it Preview uses the browser
 //   node feed/kodr-ports.mjs --open URL   → opens URL in Deft (a new tab in the browser with Deft), { ok } or { error }
 //   node feed/kodr-ports.mjs --self-check
 // A server is a TCP port listening on this computer whose process descends from a live terminal's process
 // (an agent's background `npm run dev` included), and that answers HTTP.
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -79,9 +80,12 @@ async function servers() {
     .sort((a, b) => a.port - b.port);
 }
 
+const deftDir = () => (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "zen-agent") : null);
+const hasDeft = () => Boolean(deftDir()) && existsSync(join(deftDir(), "token"));
+
 // Deft's host serves its tools over HTTP on 47823 (Zen/Firefox) or 47824 (Chrome) while that browser is open.
 async function openInDeft(url) {
-  const dir = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "zen-agent") : null;
+  const dir = deftDir();
   let token;
   try { token = readFileSync(join(dir ?? ".", "token"), "utf8").trim(); } catch { return { error: "Deft isn't installed" }; }
   const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "navigate", arguments: { url, new_tab: true } } });
@@ -123,6 +127,6 @@ const [flag, arg] = process.argv.slice(2);
 if (flag === "--self-check") selfCheck();
 else {
   const out = await (flag === "--open" ? (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(arg ?? "") ? openInDeft(arg) : { error: "not a local URL" })
-    : servers().then((s) => ({ servers: s })).catch((e) => ({ error: String(e?.message ?? e) })));
+    : servers().then((s) => ({ servers: s, deft: hasDeft() })).catch((e) => ({ error: String(e?.message ?? e) })));
   process.stdout.write(JSON.stringify(out));
 }

@@ -1,6 +1,7 @@
 // Preview: the dev servers running in herdr's terminals (feed/kodr-ports.mjs), this space's first.
 // Enter opens one in Deft, a new tab in the browser the agent drives through Deft's tools, so you and the
-// agent look at the same page; Ctrl+Enter (or Browser) opens it in the default browser instead. ↑/↓ pick,
+// agent look at the same page; Ctrl+Enter (or Browser) opens it in the default browser instead. Without Deft
+// installed, Enter opens the default browser and there's no Deft button. ↑/↓ pick,
 // Esc leaves. Rescans every 4 s while open. Opened with Ctrl+Shift+U (mod.open:kodr-preview).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -36,6 +37,7 @@ export default class Preview extends View {
         const out = await this.feed([]);
         if (out.error) throw new Error(out.error);
         this.list = out.servers;
+        this.deft = out.deft !== false;
         this.error = null;
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -60,7 +62,7 @@ export default class Preview extends View {
 
   open(s, browser, cx) {
     if (!s || this.opening) return;
-    if (browser) { cx.open_url(s.url); return this.close(); }
+    if (browser || this.deft === false) { cx.open_url(s.url); return this.close(); }
     this.opening = s.port;
     this.note = null;
     cx.notify();
@@ -100,7 +102,7 @@ export default class Preview extends View {
           .child(div().truncate().text_size(11.5).text_color(t.dim).child([`:${s.port}`, s.command, s.where].filter(Boolean).join(" · "))))
         .child(busy ? div().flex_none().text_size(11.5).text_color(t.working).child("Opening in Deft…")
           : h_flex().flex_none().gap(6)
-            .child(button(`pd${s.port}`, "Deft", (cx) => this.open(s, false, cx)))
+            .when(this.deft !== false, (el) => el.child(button(`pd${s.port}`, "Deft", (cx) => this.open(s, false, cx))))
             .child(button(`pb${s.port}`, "Browser", (cx) => this.open(s, true, cx))));
     };
 
@@ -123,6 +125,7 @@ export default class Preview extends View {
         ? div().px(10).py(8).text_size(12.5).text_color(this.error ? t.blocked : t.dim).child(message)
         : v_flex().id("p-list").flex_1().min_h(0).overflow_y_scroll().children(rows.map(row)))
       .when(Boolean(this.note || sel), (el) => el.child(div().text_size(11).text_color(this.note?.bad ? t.blocked : t.dim)
-        .child(this.note?.text ?? "Enter opens it in Deft, where the agent can see it too · Ctrl+Enter in your default browser")));
+        .child(this.note?.text ?? (this.deft === false ? "Enter opens it in your default browser"
+          : "Enter opens it in Deft, where the agent can see it too · Ctrl+Enter in your default browser"))));
   }
 }
