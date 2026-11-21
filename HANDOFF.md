@@ -98,6 +98,8 @@ Gaps against shepherdr, in Kodr's scope, ranked (2026-11-21, agreed order 1 → 
 4. Worktree setup command before the card's Claude starts (`npm ci`), per repo.
 5. Review rounds: after Send to its Claude and its next turn, re-review on its own until clean.
 6. Card progress (shepherdr: pie %, minutes left). 7. Accept command after Done. 8. Notify per space.
+Then: Mission as the repo's control pane (yap board, agents' task lists, questions to @user with Reply), brief in
+`docs/brief-mission-control.md` from @kodr-chat-main; starts with the user picking stack vs tabs.
 Out of scope by AGENTS.md: assistant/tasks-from-chat, autopilot, automations, voice, web/phone app, secrets, artifacts.
 1. Screenshot the merge box states (Open PR, Push to PR, Squash and merge, Merged) on an issues-scratch card.
 2. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
