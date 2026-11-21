@@ -32,6 +32,8 @@ const TOOL_ICON = { Read: "file", Write: "pencil", Edit: "pencil", MultiEdit: "p
 const TOOL_VERB = { Read: "Read", Write: "Write", Edit: "Edit", MultiEdit: "Edit", Bash: "Run", PowerShell: "Run",
   Grep: "Search", Glob: "Find", WebFetch: "Fetch", WebSearch: "Search the web", Task: "Agent", Agent: "Agent",
   TodoWrite: "Update plan", TaskCreate: "Add task", TaskUpdate: "Update task", TaskList: "List tasks", Skill: "Skill", AskUserQuestion: "Question", ExitPlanMode: "Plan" };
+// Per-space notification levels, as mod/kodr-pane/attention.js names them (a mod can't import another mod's files).
+const NOTIFY_LEVELS = [["all", "All"], ["needs", "Needs me"], ["off", "Off"]];
 const MAX_W = 820;
 const FADE_MS = 220;
 
@@ -933,7 +935,28 @@ export default class KodrChat extends View {
         .child(div().w(14).pt(1).flex_none().child(this.notifyOn() ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
         .child(v_flex().flex_1().gap(1)
           .child(div().text_size(12.5).text_color(t.foreground).child("Desktop notifications"))
-          .child(div().text_size(11.5).text_color(t.dim).child("When a Claude needs you and Herdr isn't in front"))));
+          .child(div().text_size(11.5).text_color(t.dim).child("When a Claude needs you and Herdr isn't in front"))))
+      .child(this.spaceNotifyRow(t));
+  }
+
+  // Notifications for this chat's space: All (needs you and done), Needs me (permissions, questions), Off.
+  // kodr-pane reads kodr.notify.spaces ({ space id: level }, "all" when unset) before it notifies.
+  spaceNotifyRow(t) {
+    const a = agents().find((x) => x.address === this.target);
+    const space = a?.space ?? focused()?.space;
+    if (!space) return div();
+    const levels = shared("kodr.notify.spaces") ?? {}, cur = NOTIFY_LEVELS.some(([k]) => k === levels[space]) ? levels[space] : "all";
+    const seg = ([k, label]) => div().id(`nl-${k}`).px(8).h(22).flex().items_center().text_size(11.5)
+      .when(k === cur, (el) => el.bg(t.selected).text_color(t.foreground))
+      .when(k !== cur, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { setShared("kodr.notify.spaces", { ...(shared("kodr.notify.spaces") ?? {}), [space]: k }); cx.notify(); }))
+      .child(label);
+    return h_flex().id("opt-space-notify").px(10).py(6).gap(10).items_center()
+      .child(div().w(14).flex_none())
+      .child(v_flex().flex_1().gap(1)
+        .child(div().text_size(12.5).text_color(t.foreground).child(`Notifications in ${a?.space_name ?? "this space"}`))
+        .child(div().text_size(11.5).text_color(t.dim).child({ all: "Needs you, and done", needs: "Only when a Claude needs you", off: "None from this space" }[cur])))
+      .child(h_flex().flex_none().rounded(3).border_1().border_color(t.border).overflow_hidden().children(NOTIFY_LEVELS.map(seg)));
   }
 
   menuView(t) {
