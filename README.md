@@ -13,7 +13,7 @@ agent's work needs before you trust it:
 - **Review**: a queue of turns to read, with their diffs and check results.
 - **Mission**: the repo you're in at a glance: its agents (what each is doing, tasks done), and a todo board your
   agents keep themselves (they're told how when they start; you can add, move and delete too, or start a Claude on
-  one). Needs nothing but Node. With [Rinai](https://github.com/noxire-dev/gh-rinai) installed, the repo's issues show
+  one), questions agents asked you with Reply, and the yap board when [yap](https://github.com/noxire-dev/yap) runs. Needs nothing but Node. With [Rinai](https://github.com/noxire-dev/gh-rinai) installed, the repo's issues show
   below: start an agent on a card in its own worktree, have a read-only Claude review the branch, send the findings
   back (review rounds), open the PR and squash-merge it, optionally all by itself.
 - **Preview**: the dev servers running in your terminals, one key to open them.

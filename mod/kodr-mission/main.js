@@ -62,7 +62,7 @@ export default class KodrMission extends View {
     this.selected = null; // the open card's number
     this.briefs = new Map(); // number → brief text | {error}
     this.filter = "all";
-    this.closed = new Set(["future", "done"]); // folded groups
+    this.closed = new Set(["future", "done", "tg-done"]); // folded groups (Done todos too)
     this.busy = null; // "start" | "move:<col>" while it runs
     this.note = null; // the last action's failure
     this.query = InputState.new({ placeholder: "Filter agents' todos and issues" });
@@ -81,6 +81,12 @@ export default class KodrMission extends View {
     this.stages = {}; // terminal → {stage, done, total}
     this.newTodo = InputState.new({ placeholder: "What needs doing?" });
     this.newTodo.on("submit", (_e, cx) => this.addTodo(cx));
+    // yap, when it runs: questions and blockers sessions sent you (Reply answers with --re), the board's notes, claims.
+    this.yap = null; // {asks, notes, claims} | {down: true}
+    this.replying = null; // the ask id whose reply box is open
+    this.replyBox = InputState.new({ placeholder: "Your answer" });
+    this.replyBox.on("submit", (_e, cx) => this.sendReply(cx));
+    this.answered = new Set(); // asks replied to here, hidden until yap drops them
     this.acceptInput = InputState.new({ placeholder: "git pull && npm run deploy" });
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${home()}/.kodr-herdr/config.json`).catch(() => null)) ?? "null");
@@ -111,7 +117,7 @@ export default class KodrMission extends View {
       // A card's worktree space shows the same board: keep the board and the open card until the
       // new folder's board turns out to be another repo's.
       this.folder = folder;
-      this.error = null; this.note = null; this.todos = null; this.todoSel = null; this.stages = {}; this.todosAt = 0;
+      this.error = null; this.note = null; this.todos = null; this.todoSel = null; this.stages = {}; this.todosAt = 0; this.yap = null; this.yapAt = 0; this.replying = null;
       if (folder) this.load(cx);
       else { this.board = null; this.selected = null; }
       cx.notify();
@@ -122,6 +128,107 @@ export default class KodrMission extends View {
     if (this.board && Date.now() - (this.progressAt ?? 0) > 10_000) this.loadProgress(cx);
     if (folder && Date.now() - (this.todosAt ?? 0) > 3000) this.loadTodos(cx);
     if (folder && Date.now() - (this.stagesAt ?? 0) > 6000) this.loadStages(cx);
+    if (folder && Date.now() - (this.yapAt ?? 0) > 5000) this.loadYap(cx);
+  }
+
+  // ---- yap: what sessions asked you, the board's notes and claims (feed/kodr-yap.mjs control)
+
+  async yapCli(...args) {
+    const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-yap.mjs`, ...args]);
+    let out;
+    try { out = JSON.parse(r.stdout); } catch { throw new Error(r.stderr.trim() || "No answer from yap"); }
+    if (out.error) throw new Error(out.error);
+    return out;
+  }
+
+  loadYap(cx) {
+    if (this.yapLoading) return;
+    this.yapLoading = true; this.yapAt = Date.now();
+    const folder = this.folder;
+    cx.spawn(async (cx) => {
+      try {
+        const y = await this.yapCli("control", folder);
+        if (folder === this.folder) {
+          const live = new Set((y.asks ?? []).map((a) => a.id));
+          for (const id of this.answered) if (!live.has(id)) this.answered.delete(id);
+          if (JSON.stringify(y) !== JSON.stringify(this.yap)) { this.yap = y; cx.notify(); }
+        }
+      } catch {}
+      this.yapLoading = false;
+    });
+  }
+
+  // The person's answer goes to whoever asked (yap finds the asker from the id) and takes the ask off the list.
+  sendReply(cx) {
+    const ask = this.yap?.asks?.find((a) => a.id === this.replying);
+    const text = this.replyBox.value().trim();
+    if (!ask || !text || this.busy) return;
+    this.busy = "reply"; this.note = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await this.yapCli("say", this.folder, "everyone", text, "--re", ask.id);
+        this.answered.add(ask.id); this.replying = null; this.replyBox.set_value("");
+        this.yapAt = 0; this.loadYap(cx);
+      } catch (e) { this.note = `Didn't send: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  // Take a note off the board: the first click asks.
+  unnote(n, cx) {
+    if (this.busy) return;
+    if (this.confirmNote !== n.id) { this.confirmNote = n.id; cx.notify(); return; }
+    this.confirmNote = null; this.busy = "unnote";
+    cx.spawn(async (cx) => {
+      try { await this.yapCli("unnote", this.folder, String(n.id)); this.yap.notes = this.yap.notes.filter((x) => x.id !== n.id); this.yapNote = null; }
+      catch (e) { this.yapNote = `Didn't take it down: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  askRow(t, a) {
+    const open = this.replying === a.id;
+    const color = a.kind === "blocker" ? t.blocked : t.accent;
+    return v_flex().id(`ask-${a.id}`).mx(6).px(8).py(7).gap(6).rounded(5)
+      .child(h_flex().gap(8).items_start()
+        .child(div().mt(1).px(5).h(17).flex().flex_none().items_center().rounded(3).border_1().border_color(color).text_size(10.5).text_color(color).child(a.kind))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().text_size(11.5).text_color(t.dim).child(`@${a.from} asks`))
+          .child(div().text_size(12.5).text_color(t.foreground).child(a.text.length > 600 ? `${a.text.slice(0, 600)}…` : a.text)))
+        .when(!open, (el) => el.child(this.button(`ask-r-${a.id}`, "Reply", t, "plain", (cx) => {
+          this.replying = a.id; this.replyBox.set_value(""); this.yapNote = null; cx.notify();
+        }, Boolean(this.busy)))))
+      .when(open, (el) => el.child(h_flex().ml(48).h(30).px(8).gap(6).items_center().rounded(5).border_1().border_color(t.accent).bg(t.background)
+        .child(Input.new(this.replyBox).flex_1().h_full().text_size(12.5))
+        .child(this.button(`ask-x-${a.id}`, "Cancel", t, "plain", (cx) => { this.replying = null; cx.notify(); }))
+        .child(this.button(`ask-s-${a.id}`, this.busy === "reply" ? "Sending…" : "Send", t, "primary", (cx) => this.sendReply(cx), Boolean(this.busy)))));
+  }
+
+  // The yap board: notes (take one down, asks once) and who claims what.
+  yapView(t, quiet) {
+    if (!this.yap) return quiet("Asking yap…");
+    if (this.yap.down) return quiet("yap isn't running. Start it with: yap start");
+    const notes = this.yap.notes ?? [], claims = this.yap.claims ?? [];
+    return v_flex()
+      .when(!notes.length && !claims.length, (el) => el.child(quiet("No notes or claims on this repo's board.")))
+      .children(notes.map((n) => h_flex().id(`yn${n.id}`).mx(6).px(8).py(6).gap(10).items_start().rounded(5)
+        .child(div().w(30).pt(1).flex_none().font_family("monospace").text_size(11.5).text_color(t.dim).child(`#${n.id}`))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().text_size(12.5).text_color(t.foreground).child(n.text.length > 400 ? `${n.text.slice(0, 400)}…` : n.text))
+          .child(div().text_size(11).text_color(t.dim).child(`${n.author.replace(/^session /, "")} · ${ago(n.at)}`)))
+        .child(div().id(`yn-rm${n.id}`).px(6).h(22).flex().flex_none().items_center().rounded(4).text_size(11)
+          .text_color(this.confirmNote === n.id ? t.blocked : t.dim)
+          .when(this.confirmNote === n.id, (el) => el.bg(t.blocked + "1f"))
+          .when(!this.busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.blocked)).on_click((_e, cx) => this.unnote(n, cx)))
+          .child(this.confirmNote === n.id ? "Take down?" : "Take down"))))
+      .when(claims.length > 0, (el) => el.child(div().px(36).pt(6).pb(2).text_size(11).text_color(t.dim).child("Claims"))
+        .children(claims.map((c) => h_flex().id(`yc${c.id}`).mx(6).pl(36).pr(8).py(3).gap(8).items_center()
+          .child(div().min_w(0).truncate().font_family("monospace").text_size(11.5).text_color(t.muted).child(c.path))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`@${c.name}${c.why ? ` · ${c.why}` : ""}`)))))
+      .when(Boolean(this.yapNote), (el) => el.child(quiet(this.yapNote, t.blocked)));
   }
 
   // ---- Kodr's own todos and the repo's agents
@@ -744,11 +851,16 @@ export default class KodrMission extends View {
         .when(!shut, (el) => el.children(g.cards.map((c) => this.todoRow(t, c))));
     };
     const quiet = (text, color = t.dim) => div().px(36).pb(6).text_size(12).text_color(color).child(text);
+    const asks = (this.yap?.asks ?? []).filter((a) => !this.answered.has(a.id));
     return v_flex().flex_1().min_h(0)
       .child(h_flex().mx(12).mb(4).h(30).flex_none().px(8).gap(8).items_center().rounded(5).border_1().border_color(t.border).bg(t.background)
         .child(svg(icon("search")).size(14).text_color(t.dim))
         .child(Input.new(this.query).flex_1().h_full().text_size(12.5)))
       .child(v_flex().id("m-list").flex_1().min_h(0).pb(8).overflow_y_scrollbar()
+        // Needs you: only while a session is waiting on the person.
+        .when(asks.length > 0, (el) => el.child(this.section(t, "asks", "Needs you", asks.length, open("asks")))
+          .when(open("asks"), (el) => el.children(asks.map((a) => this.askRow(t, a)))
+            .when(Boolean(this.yapNote), (el) => el.child(quiet(this.yapNote, t.blocked)))))
         .child(this.section(t, "agents", "Agents", ags.length, open("agents")))
         .when(open("agents"), (el) => el.children(ags.map((a) => this.agentRow(t, a)))
           .when(!ags.length, (el) => el.child(quiet("No agents in this repo right now."))))
@@ -761,7 +873,9 @@ export default class KodrMission extends View {
           .when(!groups.length, (el) => el.child(quiet(q ? "No todos match." : this.todos ? "No todos yet. Agents add them as they plan work; + adds one yourself." : "Reading the todos…")))
           .when(Boolean(this.note) && this.todoSel == null, (el) => el.child(quiet(this.note, t.blocked))))
         .child(this.section(t, "issues", "Issues · Rinai", this.board ? Object.values(this.board.columns).flat().filter((c) => c.column !== "done").length : null, open("issues")))
-        .when(open("issues"), (el) => el.child(this.issuesView(t, quiet))));
+        .when(open("issues"), (el) => el.child(this.issuesView(t, quiet)))
+        .child(this.section(t, "yap", "Board · yap", this.yap && !this.yap.down ? (this.yap.notes?.length ?? 0) : null, open("yap")))
+        .when(open("yap"), (el) => el.child(this.yapView(t, quiet))));
   }
 
   issuesView(t, quiet) {

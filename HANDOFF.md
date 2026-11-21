@@ -131,7 +131,9 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   it, Move, Delete asks once, notes), `kodr-mission.todo-<N>` / `add-todo`. Rinai failing is a dim line, not the panel.
   Seen: stack with real todos (2 blocked, 1 ongoing, 2 todo), Rinai "not connected", a todo card. NOT exercised: Start a
   Claude on it (opens a real agent), the add box on screen, Delete's confirm (no clicks from the agent), empty states.
-  Next for Mission: brief done-when 3-4 (yap asks with Reply, notes/claims) on `kodr-yap.mjs control`.
+  Then (same day): Needs you (yap questions/blockers to @user, Reply = say --re; seen before/after with a real test
+  question, the answer reached the asker) and Board · yap (notes with Take down asking once, claims; "yap isn't
+  running" when down). Done todos fold by default. Not seen on screen: yap down, no agents, empty todos.
 
 ## Next
 Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026-11-21):

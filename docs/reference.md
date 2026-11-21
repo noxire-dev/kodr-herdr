@@ -40,7 +40,7 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   Ongoing, In review, Todo, Done; a row shows its latest note. `+` adds one; a todo opens with its agent (the one that
   started it: Go to it), **Start a Claude on it** (a new tab in the space, told to take it), Move, Delete (asks once),
   its details and notes. Commands: `kodr-mission.todo-<N>`, `kodr-mission.add-todo`. **Issues · Rinai**: below, when
-  `gh rinai` works there; otherwise one line saying why. A Rinai card with a worktree has
+  `gh rinai` works there; otherwise one line saying why. **Needs you** (top, only when there is one): questions and blockers a live session sent you with `yap say --question|--blocker @user`; **Reply** answers with `--re`, which takes it off the list (it reaches the asker as from an unverified local process: yap trusts only relay-paired devices as you). **Board · yap** (bottom): the repo's yap notes, each with Take down (asks once), and the live claims; "yap isn't running" when the daemon is down. Data: `feed/kodr-yap.mjs control`. A Rinai card with a worktree has
   **Review**: a read-only Claude (`claude -p`, Read/Grep/git diff only) reads the branch's diff against the default branch
   and the brief, and the card lists blockers, majors and minors with a fix each; **Send to its Claude** types the ones to
   fix into the card's agent. A new commit marks the review out of date. Review model: `reviewModel` in

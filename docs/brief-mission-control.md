@@ -38,8 +38,8 @@ Agent-to-agent orchestration (spawn/assign from Mission), redrawing yap's ticket
 
 ## Status (2026-11-21, @tasks)
 Built: the stack (Agents → Todos → Issues · Rinai); Kodr's own todo board (`feed/kodr-todo.mjs`), agents told at
-SessionStart; Rinai optional (a dim line when it isn't there). Not yet: done-when 3 and 4 (yap asks with Reply, yap notes
-and claims in Mission; the data is ready: `feed/kodr-yap.mjs control`), the no-agents / no-todos / not-a-repo screenshots.
+SessionStart; Rinai optional (a dim line when it isn't there). Then: Needs you (yap asks with Reply, seen before/after) and Board · yap (notes with Take down, claims).
+Not yet seen: the no-agents / no-todos / yap-down / not-a-repo states on screen.
 
 ## Decide first (UI checkpoint) — settled: the stack
 Layout: tabs inside Mission (Issues | Agents | Board) vs one attention-first stack (Needs you → Agents → Issues).
