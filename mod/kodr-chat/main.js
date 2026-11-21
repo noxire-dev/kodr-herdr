@@ -8,6 +8,7 @@ import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, a
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 import { yapRow, yapStrip } from "./yap.js";
 import { splitBlocks, fenced } from "./blocks.js";
+import { turns, summary } from "./turns.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -521,8 +522,9 @@ export default class KodrChat extends View {
   user(r, i, t, pending) {
     const canFork = !pending && Boolean(r.uuid) && i !== this.firstUser && this.forkOn();
     const over = canFork && this.hover === `u${i}`;
-    return v_flex().id(`u${i}`).relative().mt(i ? 18 : 6).mb(10).px(12).py(9).gap(8).rounded(4).border_1()
-      .border_color(t.border).bg(t.chrome).shadow_sm().text_color(t.foreground)
+    // Your message: a bubble on the right, the answer below it on the left (as T3 lays a thread out).
+    return h_flex().id(`uw${i}`).w_full().justify_end().mt(i ? 22 : 6).mb(8).child(v_flex().id(`u${i}`).relative().max_w(620).px(14).py(10).gap(8)
+      .rounded(10).border_1().border_color(t.border).bg(t.chrome).shadow_sm().text_color(t.foreground)
       .when(canFork, (el) => el.on_hover((h, cx) => { if (h) this.hover = `u${i}`; else if (this.hover === `u${i}`) this.hover = null; cx.notify(); }))
       .when(over, (el) => el.child(div().id(`fk${i}`).absolute().top(6).right(8).px(6).h(20).flex().gap(4).items_center()
         .rounded(3).border_1().border_color(t.border).bg(t.popover).text_size(11.5).text_color(t.muted).cursor_pointer()
@@ -532,7 +534,7 @@ export default class KodrChat extends View {
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(3).border_1().border_color(t.border)))))
       .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, r.text).selectable()))
       .when(Boolean(pending), (el) => el.child(div().text_size(11.5).text_color(t.dim)
-        .child(pending.queued ? "Queued. Claude reads it after its current step." : "Sending…")));
+        .child(pending.queued ? "Queued. Claude reads it after its current step." : "Sending…"))));
   }
 
   // Prose as markdown; each fenced code block drawn on its own with a Copy button that's always there.
@@ -656,8 +658,9 @@ export default class KodrChat extends View {
     return open ? v_flex().child(fold).child(list()) : fold;
   }
 
-  end(r, i, t, said) {
-    const stat = (r.stat || "")
+  // carded: the files card above already says what changed and links the review.
+  end(r, i, t, said, carded = false) {
+    const stat = carded ? "" : (r.stat || "")
       .replace(/(\d+) files? changed/, (_m, n) => `${n} file${n === "1" ? "" : "s"}`)
       .replace(/, (\d+) insertions?\(\+\)/, " +$1").replace(/, (\d+) deletions?\(-\)/, " −$1");
     const checks = { running: ["checks running", t.working], pass: ["checks pass", t.done], fail: ["checks failed", t.blocked] }[r.checks];
@@ -670,32 +673,105 @@ export default class KodrChat extends View {
     return h_flex().id(`e${i}`).h(22).mt(4).gap(6).items_center().text_size(11.5).text_color(t.dim)
       .child(parts.join(" · "))
       .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(`· ${checks[0]}`)))
-      .when(Boolean(r.checkpoint), (el) => el.child(div().id(`rv${i}`).ml(4).px(6).h(18).flex().items_center().rounded(3).cursor_pointer()
+      .when(Boolean(r.checkpoint) && !carded, (el) => el.child(div().id(`rv${i}`).ml(4).px(6).h(18).flex().items_center().rounded(3).cursor_pointer()
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →")))
       .when(Boolean(said), (el) => el.child(div().flex_1())
         .child(act(`cr${i}`, copied ? "Copied" : "Copy", copied ? "check" : "copy", (cx) => this.copy(`cr${i}`, said.text, cx)))
         .child(act(`qt${i}`, "Quote", null, (cx) => this.quote(said.text, cx))));
   }
 
-  // [key, element, fresh]: the key is the item's first row, so an item keeps its place as rows arrive;
-  // fresh items fade in. A user row doesn't: it was on screen already as the pending message.
-  rows(rows, t) {
+  // What the terminal shows right now while Claude works: its spinner line ("Architecting… (1m 1s · ↓ 5k tokens)")
+  // and the block it is on, from the feed's read of the screen. Falls back to the turn's latest step.
+  liveBlock(t, last) {
+    const live = this.view?.live, mono = settings().font_family ?? "monospace";
+    const [verb, object] = last?.kind === "tool" ? this.label(last) : [null, null];
+    const now = live?.now || (last?.kind === "tool" ? `${verb} ${object ?? ""}` : last?.text?.replace(/\s+/g, " ") ?? "");
+    return v_flex().id("live").ml(4).mt(2).mb(4).pl(12).gap(3).border_l(2).border_color(t.working)
+      .child(h_flex().gap(8).items_center()
+        .child(div().w(7).h(13).flex_none().bg(t.working).loop("opacity", { from: 0.15, to: 1, period: 1060 }))
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(11.5).text_color(t.muted).child(live?.spin ?? "Working")))
+      .when(Boolean(now), (el) => el.child(div().max_h(54).overflow_hidden().font_family(mono).text_size(11.5).text_color(t.dim).child(now)));
+  }
+
+  // The work inside a turn, as before the fold: narration, thinking and tool calls, three or more finished calls folded.
+  work(rows, t, tail) {
     const out = [];
-    let said = null; // the turn's latest reply, for the end line's Copy and Quote
-    this.firstUser = rows.findIndex((r) => r.kind === "user");
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i], at = i, add = (el, fade = true) => out.push([`r${at}`, el, fade && at >= this.newFrom]);
-      if (r.kind === "user") { said = null; add(this.user(r, i, t), false); }
-      else if (r.kind === "text") { said = r; add(this.reply(r, i, t)); }
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k];
+      if (r.kind === "text") out.push(div().id(`n${r._i}`).py(3).text_size(12.5).text_color(t.muted).child(this.reply(r, r._i, t)));
       else if (r.kind === "tool" || r.kind === "thinking") {
-        const group = [{ ...r, _i: i }], step = (x) => x?.kind === "tool" || x?.kind === "thinking";
-        while (step(rows[i + 1])) { i++; group.push({ ...rows[i], _i: i }); }
-        add(div().id(`g${at}`).py(2).child(this.tools(group, t, i === rows.length - 1 && this.status() === "working")));
-      } else if (r.kind === "end") { add(this.end(r, i, t, said)); said = null; }
-      else if (r.kind === "yap") add(yapRow(this, r, i, t));
-      else if (r.kind === "note") add(h_flex().id(`n${i}`).h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
-        .child(div().h(1).w(16).bg(t.border)).child(r.text).child(div().h(1).flex_1().bg(t.border)));
+        const group = [r];
+        while (rows[k + 1]?.kind === "tool" || rows[k + 1]?.kind === "thinking") group.push(rows[++k]);
+        out.push(div().id(`g${r._i}`).py(1).child(this.tools(group, t, tail && k === rows.length - 1)));
+      }
     }
+    return v_flex().children(out);
+  }
+
+  // The files a turn changed, with the review one click away (as T3 shows changed files under the answer).
+  filesCard(item, t) {
+    const add = item.files.reduce((n, f) => n + f.add, 0), del = item.files.reduce((n, f) => n + f.del, 0);
+    const mono = settings().font_family ?? "monospace", key = `fc${item.at}`, all = this.open.has(key), MAX = 5;
+    const shown = all ? item.files : item.files.slice(0, MAX);
+    const nums = (a, d) => h_flex().gap(6).flex_none().font_family(mono).text_size(11.5)
+      .child(div().text_color(t.ansi2).child(`+${a}`)).child(div().text_color(t.ansi1).child(`−${d}`));
+    return v_flex().id(key).mt(10).rounded(6).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
+      .child(h_flex().h(34).px(12).gap(10).items_center().border_b(1).border_color(t.border)
+        .child(div().text_size(12.5).text_color(t.foreground).child(`${item.files.length} changed file${item.files.length === 1 ? "" : "s"}`))
+        .child(nums(add, del)).child(div().flex_1())
+        .when(Boolean(item.end?.checkpoint), (el) => el.child(div().id(`fr${item.at}`).px(8).h(22).flex().items_center().rounded(4).cursor_pointer()
+          .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →"))))
+      .children(shown.map((f, k) => h_flex().id(`ff${item.at}-${k}`).h(26).px(12).gap(10).items_center()
+        .child(svg(icon("file")).size(13).flex_none().text_color(t.dim))
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(11.5).text_color(t.muted).child(f.file))
+        .child(nums(f.add, f.del))))
+      .when(item.files.length > MAX, (el) => el.child(div().id(`fm${item.at}`).h(26).px(12).flex().items_center().cursor_pointer()
+        .text_size(11.5).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.toggle(key, cx))
+        .child(all ? "Show fewer" : `${item.files.length - MAX} more`)));
+  }
+
+  // One turn the way the terminal folds it: "Worked for 1m 32s · 6 tool calls ›", the answer, its files.
+  // While Claude works: the same line, open on the live block; a permission or question card never hides in the fold.
+  turnView(item, t, live) {
+    const key = `wk${item.at}`, open = this.open.has(key);
+    // Folded while it works too: what Claude last said about what it's doing, then the live block.
+    const said = live && !open ? item.work.filter((r) => r.kind === "text").at(-1) : null;
+    const started = this.rowsCache?.[item.at - 1]?.kind === "user" ? Date.parse(this.rowsCache[item.at - 1].at ?? "") : NaN;
+    const ms = live ? (Number.isFinite(started) ? Date.now() - started : null) : item.end?.ms;
+    const busy = item.work.length > 0 || live;
+    const header = h_flex().id(key).h(28).gap(6).items_center().rounded(4).cursor_pointer().text_size(12.5).text_color(t.dim)
+      .hover((s) => s.text_color(t.muted)).on_click((_e, cx) => this.toggle(key, cx))
+      .child(div().child(summary(item, ms, live)))
+      .when(item.stats.failed > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${item.stats.failed} failed`)))
+      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
+    const answer = item.answer;
+    return v_flex().id(`turn${item.at}`).pt(4)
+      .when(busy, (el) => el.child(header))
+      .when(open && item.work.length > 0, (el) => el.child(div().ml(2).pl(10).border_l(1).border_color(t.border).child(this.work(item.work, t, live))))
+      .when(!open && item.asks.length > 0, (el) => el.child(v_flex().children(item.asks.map((r) => this.tool(r, t)))))
+      .when(Boolean(said), (el) => el.child(div().pt(2).pb(4).text_color(t.muted).child(this.reply(said, said._i, t))))
+      .when(live, (el) => el.child(this.liveBlock(t, item.work.at(-1))))
+      .when(Boolean(answer), (el) => el.child(div().pt(6).opacity(answer._i >= this.newFrom ? this.fade() : 1).child(this.reply(answer, answer._i, t))))
+      .when(!live && item.files.length > 0, (el) => el.child(this.filesCard(item, t)))
+      .when(Boolean(item.end), (el) => el.child(this.end(item.end, item.end._i, t, answer, item.files.length > 0)));
+  }
+
+  // [key, element, fresh] per item; the key is the item's first row, so it keeps its place as rows arrive,
+  // and new items fade in. A user row doesn't: it was on screen already as the pending message.
+  rows(rows, t) {
+    this.rowsCache = rows;
+    this.firstUser = rows.findIndex((r) => r.kind === "user");
+    const items = turns(rows), working = this.status() === "working";
+    const lastTurn = items.map((x) => x.kind).lastIndexOf("turn");
+    const out = items.map((x, n) => {
+      if (x.kind === "user") return [`u${x.i}`, this.user(x.row, x.i, t), false];
+      if (x.kind === "aside") return [`a${x.i}`, x.row.kind === "yap" ? yapRow(this, x.row, x.i, t)
+        : h_flex().id(`n${x.i}`).h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
+          .child(div().h(1).w(16).bg(t.border)).child(x.row.text).child(div().h(1).flex_1().bg(t.border)), x.i >= this.newFrom];
+      const live = working && n === lastTurn && !x.end && n === items.length - 1;
+      return [`t${x.at}`, this.turnView(x, t, live), x.at >= this.newFrom];
+    });
+    this.liveShown = working && out.at(-1)?.[0]?.startsWith("t") && !items.at(-1)?.end;
     this.pending.forEach((p, k) => out.push([`p${k}`, this.user({ text: p.text }, `p${k}`, t, p), false]));
     return out;
   }
@@ -812,9 +888,8 @@ export default class KodrChat extends View {
       .child(div().text_size(14).text_color(t.muted).child("Ask Claude anything"))
       .child("/ commands · $ skills · @ files · paste an image")]);
     // Deft's block caret, pulsing natively.
-    if (status === "working") items.push(["working", h_flex().id("working").h(26).gap(8).items_center().px(4)
-      .font_family(settings().font_family ?? "monospace").text_size(12).text_color(t.muted)
-      .child(div().w(7).h(14).bg(t.working).loop("opacity", { from: 0.15, to: 1, period: 1060 })).child("Working")]);
+    // Just sent, no turn yet: the live block on its own.
+    if (status === "working" && !this.liveShown) items.push(["working", div().id("working").pt(6).child(this.liveBlock(t, null))]);
     items.push(["bottom", div().id("bottom").h(16)]);
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
     return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)

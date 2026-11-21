@@ -12,6 +12,10 @@ review queue. Node only; Windows and macOS.
   checkpoints and checks need the Kodr hooks.
 - While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
   **Queue | Steer** switch says; Ctrl+Enter does the other.
+- The chat reads like the terminal folds it: your message as a bubble on the right, one "Worked for 1m 32s · 6 tool
+  calls · 2 edits ›" line holding the turn's narration, thinking and tool calls (click to open), the answer, and a
+  changed-files card with Review →. While Claude works, the line reads "Working for …" over what it last said and a live
+  block mirroring the terminal's spinner and current step; permission and question cards never hide in the fold.
 - The chat: `/` commands, `$` skills, `@` files, paste an image, drop a file. Claude's questions,
   plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
   (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass.
@@ -46,4 +50,4 @@ Bypass is offered (the session starts with `--allow-dangerously-skip-permissions
 - `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
 - `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`; `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node feed/kodr-mission.mjs --self-check`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`.

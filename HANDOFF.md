@@ -80,6 +80,13 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   `hooks/kodr-hook.check.mjs`. t1s and t1t were repointed by hand. The feed also reads the terminal screen now
   (`readScreen`: mode + `live` {spin, now}) for the chat's coming live line.
 
+- Chat as turns (user picked "Turn summary", T3-style): `mod/kodr-chat/turns.js` groups rows (check `turns.check.mjs`);
+  main.js `turnView` / `work` / `liveBlock` / `filesCard`; user message is a right-hand bubble. Live block = feed's
+  `live` (terminal spinner + current block). Seen live on the cv session (working and done turns).
+  Not done yet from the user's list: Deft's type and colour pass (font weights, prose colour, inset button edges),
+  the composer (T3's taller box, model pill). Files card shows absolute paths for files outside the repo.
+  Don't open temp tabs on the person's screen to screenshot: they typed into one that was then closed.
+
 ## Next
 1. Screenshot the merge box states (Open PR, Push to PR, Squash and merge, Merged) on an issues-scratch card.
 2. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
