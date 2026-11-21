@@ -18,9 +18,13 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   Toggle: Ctrl+Shift+M menu "Desktop notifications" (`kodr.notify.desktop`, command `kodr-chat.notify-toggle`). Windows only.
   Seen live for done and blocked; a click relaunching herdr-app.exe hands off to the running one (exits), focus-on-click unproven.
 
-## Next (user approved, in this order)
-1. Past Claude sessions: list `~/.claude/projects/**/*.jsonl`, reopen one with `claude --resume <id>` in a new herdr tab.
-2. Mission control on Rinai (GitHub-issues board, repo `gh-rinai`): issues/PRs panel for the focused repo.
+- Past sessions (Ctrl+Shift+H, `mod.open:kodr-sessions`): `feed/kodr-sessions.mjs` (+ `--self-check`) lists every
+  `~/.claude/projects/*/<id>.jsonl` from its head and tail only (files reach 270 MB); `mod/kodr-sessions` is the popup: shown
+  space's folder first, filter, Enter resumes with config.launch + `--resume` in the folder's space (or a new space), an open one
+  goes to its tab, a gone folder can't be picked, one written in the last 2 minutes warns it may be open elsewhere.
+
+## Next (user approved)
+1. Mission control on Rinai (GitHub-issues board, repo `gh-rinai`): issues/PRs panel for the focused repo.
 Skipped on purpose: usage meter, Herdr Zoo.
 
 ## Files that matter
