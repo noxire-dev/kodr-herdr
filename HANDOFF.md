@@ -126,7 +126,8 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
 
 ## Next
 Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026-11-21):
-1. Fix: a plain shell pane offers Terminal | Chat and opens an empty chat (item 3 below).
+1. ~~Fix: a plain shell pane offers Terminal | Chat and opens an empty chat~~ done: Kodr's SessionEnd hook marks session.json
+   ended, and kodr-pane offers the switch only while herdr has a live status and the session isn't ended (`canChat`).
 2. Publish pass: LICENSE, a user-facing README, internal notes out of the public face, Preview without Deft by default,
    Mission working without Rinai, macOS tried or the README says Windows-first. Then a GitHub repo (the person creates it).
 3. Mission control, with Rinai as one source inside Mission (agents add their own todos): see the brief's Direction.
@@ -135,7 +136,6 @@ Then: Mission as the repo's control pane (yap board, agents' task lists, questio
 Out of scope by AGENTS.md: assistant/tasks-from-chat, autopilot, automations, voice, web/phone app, secrets, artifacts.
 1. Screenshot the merge box states (Open PR, Push to PR, Squash and merge, Merged) on an issues-scratch card.
 2. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
-3. The issues space's plain pwsh pane offers Terminal | Chat and shows an empty chat (kodr-pane's agent detection).
 Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
 Skipped on purpose: usage meter, Herdr Zoo.
 

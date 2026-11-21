@@ -24,3 +24,8 @@ export const allowed = (news, levels) => news.filter(({ agent, kind }) => {
   const l = levelOf(levels, agent.space);
   return l === "all" || (l === "needs" && kind === "blocked");
 });
+
+// Terminal | Chat is offered while a Claude runs in the pane: herdr sees one (app, live status) and Kodr's
+// SessionEnd hook hasn't marked its session ended. Herdr keeps app "claude-code" after Claude exits back to the
+// shell, and hc names the shell as foreground even while a Claude typed into it runs, so neither settles it alone.
+export const canChat = (p, ended) => (p?.app === "claude-code" || p?.program?.key === "claude") && Boolean(p?.status) && !ended;

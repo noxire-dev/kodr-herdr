@@ -6,7 +6,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, agents, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared, shared } from "herdr";
-import { attention, allowed } from "./attention.js";
+import { attention, allowed, canChat } from "./attention.js";
 
 const CHAT = "kodr-chat";
 const LABEL = "kodr.chat";
@@ -28,7 +28,6 @@ function folder(cwd) {
 }
 
 // Any Claude Code pane can switch: one not started with Kodr's settings is attached on the way.
-const isClaude = (p) => p?.app === "claude-code" || p?.program?.key === "claude";
 
 // The live agent terminal a chat pane shows (labelled when the chat opened).
 const agentOf = (chatPane) => terminals().find((x) => x.labels?.[LABEL] === chatPane && x.state === "live") ?? null;
@@ -70,7 +69,7 @@ export default class KodrPane extends View {
         // A copy that just appeared (the swap's new pane) mustn't swap straight back.
         if (c !== "toggle" || !p?.focused || Date.now() - this.born < 1500 || Date.now() - lastSwap < 1500) continue;
         if (p.mod === CHAT) this.toTerminal(p.pane, cx);
-        else if (this.kodr || isClaude(p)) this.toChat(p, cx);
+        else if (canChat(p, this.ended)) this.toChat(p, cx);
       }
     });
   }
@@ -100,8 +99,11 @@ export default class KodrPane extends View {
     const t = this.me()?.terminal;
     if (!t) return;
     cx.spawn(async (cx) => {
-      const kodr = Boolean(await readTextFile(`${kodrHome()}/t/${t}/session.json`).catch(() => null));
-      if (kodr !== this.kodr) { this.kodr = kodr; cx.notify(); }
+      const s = await readTextFile(`${kodrHome()}/t/${t}/session.json`).catch(() => null);
+      let ended = false;
+      try { ended = Boolean(JSON.parse(s ?? "{}").ended); } catch {}
+      const kodr = Boolean(s);
+      if (kodr !== this.kodr || ended !== this.ended) { this.kodr = kodr; this.ended = ended; cx.notify(); }
     });
   }
 
@@ -200,7 +202,7 @@ export default class KodrPane extends View {
     const cwd = agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
     const pic = icon(prog, 14, t.dim);
     const pane = p.pane;
-    const swappable = chat ? Boolean(agent) : this.kodr || isClaude(p); // a chat with no live terminal has nothing to switch to
+    const swappable = chat ? Boolean(agent) : canChat(p, this.ended); // a chat with no live terminal, or a pane whose Claude ended, has nothing to switch to
     return h_flex().id(`kp-head-${pane}`).size_full().px(10).gap(8).items_center()
       .bg(t.chrome).border_b(1).border_color(t.border).text_size(12)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })

@@ -3,6 +3,7 @@
 //   session  (SessionStart)       maps the terminal to its session and transcript
 //   ask      (PermissionRequest)  puts the request on the chat card and waits for its answer;
 //                                 Claude's own prompt stays answerable in the terminal meanwhile
+//   end      (SessionEnd)          marks the session ended, so the pane stops offering its chat
 //   stop     (Stop)               checkpoints the turn and starts the checks in the background; starts the next
 //                                 review round when the card's findings were sent to this Claude (lib/store roundDue)
 import fs from "node:fs";
@@ -33,6 +34,10 @@ if (event === "session") {
   const same = prev?.session === input.session_id;
   writeJson(file, { session: input.session_id, transcript: input.transcript_path, cwd: input.cwd, base: same ? prev.base : head(input.cwd) });
   if (!same) for (const f of ["turns.json", "reviewed"]) fs.rmSync(path.join(dir, f), { force: true });
+} else if (event === "end") {
+  const file = path.join(dir, "session.json");
+  const prev = readJson(file, null);
+  if (prev && prev.session === input.session_id) writeJson(file, { ...prev, ended: Date.now() });
 } else if (event === "ask") {
   await ask();
 } else if (event === "stop") {

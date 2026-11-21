@@ -28,6 +28,7 @@ const HOOKS = {
   SessionStart: [{ hooks: [hook("session", 10)] }],
   PermissionRequest: [{ hooks: [hook("ask", 1800)] }],
   Stop: [{ hooks: [hook("stop", 60)] }],
+  SessionEnd: [{ hooks: [hook("end", 10)] }],
 };
 const isKodr = (entry) => (entry.hooks ?? []).some((h) => String(h.command ?? "").includes("kodr-hook.mjs"));
 

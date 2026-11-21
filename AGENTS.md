@@ -23,7 +23,8 @@ to install into a scratch herdr home instead). Run agents in a scratch git repo 
 bypass). `herdr-app shot x.png` captures the window; `herdr-app status` shows mod errors. Nothing can hover or click in
 the window, so hover-only controls never show in a shot: `herdr-app do kodr-chat.hovers` draws them all (run it again
 to stop). Mission's merge, setup and accept steps run against `noxire-dev/issues-scratch` (clone it to a scratch folder; set its
-repo settings with `node feed/kodr-mission.mjs settings <clone> '{...}'` and put them back after). Screenshot in a tab you open on a fixture session (`~/.kodr-herdr/t/<name>/session.json` + a transcript), never
+repo settings with `node feed/kodr-mission.mjs settings <clone> '{...}'` and put them back after). To type into a fixture shell from inside a Herdr terminal use `env -u HC_TERMINAL_ID hc send <t> <text>`: with
+HC_TERMINAL_ID set, hc wraps the text in `<hc from=…>`, which a shell can't run. Screenshot in a tab you open on a fixture session (`~/.kodr-herdr/t/<name>/session.json` + a transcript), never
 in the person's tabs, and close it after: they may be typing there.
 
 ## Checks

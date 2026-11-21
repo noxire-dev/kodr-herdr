@@ -19,6 +19,16 @@ try {
   session("real", "cli");
   session("nested", "sdk-cli");
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "session.json"), "utf8")).session, "real");
+  // SessionEnd marks the session ended (the pane stops offering Chat); another session's end doesn't; a new one clears it.
+  const hookRun = (event, id) => execFileSync(process.execPath, [hook, event], { input: JSON.stringify({ session_id: id, transcript_path: `/x/${id}.jsonl`, cwd: dir }),
+    env: { ...process.env, HC_TERMINAL_ID: t, CLAUDE_CODE_ENTRYPOINT: "cli" } });
+  const ended = () => JSON.parse(fs.readFileSync(path.join(dir, "session.json"), "utf8")).ended;
+  hookRun("end", "other");
+  assert.equal(ended(), undefined);
+  hookRun("end", "real");
+  assert.equal(typeof ended(), "number");
+  hookRun("session", "next");
+  assert.equal(ended(), undefined);
   // Review rounds: due only in a linked worktree whose rounds file waits on this terminal.
   const wt = fs.mkdtempSync(path.join(os.tmpdir(), "kodr-round-")), gd = path.join(wt, "gd");
   fs.mkdirSync(gd);

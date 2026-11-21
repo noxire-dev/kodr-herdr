@@ -19,3 +19,13 @@ assert.deepEqual(kinds({ s2: "off" }), ["blocked", "done"]);
 assert.deepEqual(kinds(undefined), ["blocked", "done"]);
 assert.equal(levelOf({ s1: "bogus" }, "s1"), "all");
 console.log("attention: ok");
+// Terminal | Chat only while a Claude runs in the pane. After Claude exits back to the shell herdr keeps app
+// "claude-code" (status "done" for a while, later null) and hc names the shell as foreground even while Claude runs;
+// Kodr's SessionEnd hook marks the session ended, which is what settles it.
+const { canChat } = await import("./attention.js");
+assert.equal(canChat({ app: "claude-code", status: "idle" }, false), true);
+assert.equal(canChat({ program: { key: "claude" }, status: "working" }, false), true);
+assert.equal(canChat({ app: "claude-code", status: "done" }, true), false); // exited: SessionEnd marked it
+assert.equal(canChat({ app: "claude-code", status: null }, false), false); // exited long ago (the issues pane)
+assert.equal(canChat({ app: null, status: null }, false), false); // a plain shell
+console.log("panes: ok");
