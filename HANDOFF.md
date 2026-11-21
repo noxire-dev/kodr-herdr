@@ -99,11 +99,18 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   own copy of the task rules (switch it to lib/tasks.mjs when its claim ends). yap replies from Kodr show as "an unverified
   local process", not the user: yap only trusts relay-paired devices as @user.
 
+- Images in chat (bc252a0): a tool result's images (Read of a PNG, Deft screenshots) are kept in herdr's
+  `data/kodr-chat/img/` (megabyte ones via `blankData`'s keep(), sniffed by magic bytes) and drawn under the turn line
+  with the call that made them. Fixture `~/.kodr-herdr/t/timg` (Reads g-helper's screenshot). Self-check case in the feed.
+- Find in chat (60b59bc): Ctrl+F (root `track_focus`; reaches it from the message box or the find box), `mod/kodr-chat/find.js`
+  (hits per row, markMarkdown after Herdr Zoo; cases in `blocks.check.mjs`). Scripts: `kodr-chat.find:<terminal>:<query>`.
+  Seen: 6 of 6, 2 of 6 scrolled up to the hit, a tool-row hit opening its turn, No matches. Ctrl+F itself not pressed (no
+  keys from the agent); clicking the thread does not focus the chat, so Ctrl+F needs the message box focused first.
+- Ctrl+Shift+M menu: "Notifications in <space>" All / Needs me / Off (a9d259d), `kodr.notify.spaces`.
+
 ## Next
 Gaps against shepherdr, in Kodr's scope, ranked (2026-11-21, agreed order 1 → 3+4 → 5):
-1. Images in chat: Read/Deft screenshots show as pictures (the feed blanks tool_result base64; save them to herdr's
-   data folder like pasted images, `image()` draws only from there).
-2. Find in chat (Ctrl+F).
+1. ~~Images in chat~~ done. 2. ~~Find in chat~~ done.
 3. After merge: remove the card's worktree and branch (shepherdr keeps them only with unmerged work).
 4. Worktree setup command before the card's Claude starts (`npm ci`), per repo.
 5. Review rounds: after Send to its Claude and its next turn, re-review on its own until clean.

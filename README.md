@@ -23,6 +23,11 @@ review queue. Node only; Windows and macOS.
   Copy on its command. New rows fade in; scrolled up, the chat stays put and offers Jump to latest.
   Claude's thinking, which the terminal shows and which often carries its progress notes, is a muted line among the
   tool calls; a click shows all of it.
+  A picture a tool brought back (a Read of a PNG, a browser screenshot) shows under the turn line, with the call that
+  made it; the feed keeps each in herdr's `data/kodr-chat/img/`, since mods draw images only from there.
+  `Ctrl+F` finds in the chat: hits marked in the text, "2 of 5", Enter / ↑ the older hit, Shift+Enter / ↓ the newer, Esc
+  closes; the current hit opens its turn and scrolls into view. From a script: `kodr-chat.find:<terminal>:<query>`,
+  `find-next:<terminal>`, `find-prev:<terminal>`, `find-close:<terminal>`.
 - Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).
@@ -45,7 +50,7 @@ Pinned paths are put back as the base commit has them before the checks run, so 
 Bypass is offered (the session starts with `--allow-dangerously-skip-permissions`) but never the default.
 
 ## Keys (kodr layout)
-- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes. `Ctrl+Shift+U`: Preview.
+- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes and chat options. `Ctrl+F` (in a chat): find. `Ctrl+Shift+U`: Preview.
 - The installer adds these to `keys.json` under `layout:kodr`, only where the key is free.
 - Task lists need `CLAUDE_CODE_ENABLE_TASKS=true` in Claude's environment.
 
