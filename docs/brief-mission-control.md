@@ -1,5 +1,11 @@
 # Brief: Mission as the repo's control pane (2026-11-21)
 
+## Direction (the person, 2026-11-21)
+Mission is Kodr's own, and Rinai is one source inside it, not the other way around. Mission works with no Rinai and
+no yap: agents add and update their own todos there, and the Rinai board (and yap) plug in when installed. That's also
+what makes Kodr publishable for Herdr users who have neither. Design the data so a card can come from an agent, from
+Rinai, or later from another tracker.
+
 ## What it is
 Mission today shows the repo's Rinai issues. It grows into the one place to run a repo from: the issues, plus what
 every agent is doing and planning (each session's own task list), plus the yap board (notes, open questions and

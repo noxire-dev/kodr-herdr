@@ -119,7 +119,11 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   (the rule is in the self-check; a real keep needs a commit landing mid-merge), Start → setup → Claude in one click.
 
 ## Next
-Gaps against shepherdr 1-9 are done (2026-11-21).
+Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026-11-21):
+1. Fix: a plain shell pane offers Terminal | Chat and opens an empty chat (item 3 below).
+2. Publish pass: LICENSE, a user-facing README, internal notes out of the public face, Preview without Deft by default,
+   Mission working without Rinai, macOS tried or the README says Windows-first. Then a GitHub repo (the person creates it).
+3. Mission control, with Rinai as one source inside Mission (agents add their own todos): see the brief's Direction.
 Then: Mission as the repo's control pane (yap board, agents' task lists, questions to @user with Reply), brief in
 `docs/brief-mission-control.md` from @kodr-chat-main; starts with the user picking stack vs tabs.
 Out of scope by AGENTS.md: assistant/tasks-from-chat, autopilot, automations, voice, web/phone app, secrets, artifacts.
