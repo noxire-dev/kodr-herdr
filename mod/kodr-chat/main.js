@@ -88,6 +88,8 @@ export default class KodrChat extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "fork-toggle") this.toggleFork(cx);
+        // Draws every hover-only control at once, for screenshots (nobody hovers in one): herdr-app do kodr-chat.hovers
+        else if (c === "hovers") { this.hovers = !this.hovers; cx.notify(); }
         else if (c === "notify-toggle") this.toggleNotify(cx);
         else if (c === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); }
         else if (c.startsWith("mode-") && modeOf(c.slice(5))) this.setMode(c.slice(5), cx);
@@ -521,15 +523,17 @@ export default class KodrChat extends View {
 
   user(r, i, t, pending) {
     const canFork = !pending && Boolean(r.uuid) && i !== this.firstUser && this.forkOn();
-    const over = canFork && this.hover === `u${i}`;
+    const over = canFork && (this.hover === `u${i}` || this.hovers);
     // Your message: a bubble on the right, the answer below it on the left (as T3 lays a thread out).
-    return h_flex().id(`uw${i}`).w_full().justify_end().mt(i ? 22 : 6).mb(8).child(v_flex().id(`u${i}`).relative().max_w(620).px(14).py(10).gap(8)
-      .rounded(10).border_1().border_color(t.border).bg(t.surface).text_color(t.foreground)
+    // Fork sits in the free space left of the bubble, never over your text.
+    return h_flex().id(`uw${i}`).w_full().justify_end().items_center().gap(8).mt(i ? 22 : 6).mb(8)
       .when(canFork, (el) => el.on_hover((h, cx) => { if (h) this.hover = `u${i}`; else if (this.hover === `u${i}`) this.hover = null; cx.notify(); }))
-      .when(over, (el) => el.child(div().id(`fk${i}`).absolute().top(6).right(8).px(6).h(20).flex().gap(4).items_center()
-        .rounded(3).border_1().border_color(t.border).bg(t.popover).text_size(11.5).text_color(t.muted).cursor_pointer()
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.fork(r, cx))
+      .when(over, (el) => el.child(div().id(`fk${i}`).flex_none().px(8).h(24).flex().gap(5).items_center()
+        .rounded(5).border_1().border_color(t.border).text_size(11.5).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.fork(r, cx))
         .child(svg(icon("fork")).size(12)).child(this.forking ? "Forking…" : "Fork from here")))
+      .child(v_flex().id(`u${i}`).max_w(620).px(14).py(10).gap(8)
+      .rounded(10).border_1().border_color(t.border).bg(t.surface).text_color(t.foreground)
       .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(3).border_1().border_color(t.border)))))
       .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, r.text).selectable()))

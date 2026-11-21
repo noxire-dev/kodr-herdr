@@ -20,7 +20,10 @@ Not tasks, web app, voice or autopilot.
 `node bin/install.mjs` copies mods, theme and layout into `~/.config/herdr-app` (set `HERDR_APP_HOME`
 to install into a scratch herdr home instead). Run agents in a scratch git repo on Haiku
 (`--model haiku`); add `--permission-mode default` to see permission cards (the person's default is
-bypass). `herdr-app shot x.png` captures the window; `herdr-app status` shows mod errors.
+bypass). `herdr-app shot x.png` captures the window; `herdr-app status` shows mod errors. Nothing can hover or click in
+the window, so hover-only controls never show in a shot: `herdr-app do kodr-chat.hovers` draws them all (run it again
+to stop). Screenshot in a tab you open on a fixture session (`~/.kodr-herdr/t/<name>/session.json` + a transcript), never
+in the person's tabs, and close it after: they may be typing there.
 
 ## Checks
 `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, and `herdr-app check mod/<name>` for each mod.
@@ -30,4 +33,4 @@ Windows and macOS paths; the terminal and chat views of the same session; herdr'
 chat must never hide its agent); the review tab.
 
 ## Finishing
-Checks pass, each changed view seen in a screenshot in its states, README and this file still true.
+Checks pass, each changed view seen in a screenshot in its states (hover states via `kodr-chat.hovers`), README and this file still true.
