@@ -55,4 +55,4 @@ Bypass is offered (the session starts with `--allow-dangerously-skip-permissions
 - `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
 - `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`, `mod/kodr-preview` (with `feed/kodr-ports.mjs`); `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`.

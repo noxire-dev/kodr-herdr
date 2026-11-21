@@ -89,6 +89,16 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   paths outside the repo show under ~. Not done: inset button edges (GPUI has preset shadows only).
   Don't open temp tabs on the person's screen to screenshot: they typed into one that was then closed.
 
+- Mission control, data side (brief docs/brief-mission-control.md, done-when 1): `node feed/kodr-yap.mjs control <cwd>` gives
+  agents (doing line, terminal, task list + done count from `lib/tasks.mjs`), asks waiting on @user (live sessions'
+  unanswered questions/blockers; answer with the existing `say <cwd> @x <text> --re <id>`), notes, claims;
+  `unnote <cwd> <id>` takes a note down; `{down:true}` when yap isn't running. Self-checks: `node lib/tasks.mjs`,
+  `node feed/kodr-yap.mjs --self-check` (fake daemon + none). Seen live on this repo. Also fixed: kodr-yap sent `.` as cwd
+  (the daemon resolved it in its own folder) and `process.exit` after fetch crashed on Windows (libuv UV_HANDLE_CLOSING).
+  Not done: the UI (stack vs tabs is the user's call; mod/kodr-mission is @1b712ced's claim), and kodr-feed.mjs still has its
+  own copy of the task rules (switch it to lib/tasks.mjs when its claim ends). yap replies from Kodr show as "an unverified
+  local process", not the user: yap only trusts relay-paired devices as @user.
+
 ## Next
 Gaps against shepherdr, in Kodr's scope, ranked (2026-11-21, agreed order 1 → 3+4 → 5):
 1. Images in chat: Read/Deft screenshots show as pictures (the feed blanks tool_result base64; save them to herdr's
