@@ -4,7 +4,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, TextView } from "gpui-base";
 import { icon, button } from "./cards.js";
 
-const TYPE = { question: "Question", blocker: "Blocker", note: "Note on the board" };
+const TYPE = { question: "Question", blocker: "Blocker", note: "Note on the board", goal: "Crew report" };
 const ago = (at) => {
   const s = Math.max(0, (Date.now() - at) / 1000);
   return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;

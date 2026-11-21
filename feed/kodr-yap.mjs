@@ -74,7 +74,8 @@ else if (verb === "control") {
     else if (words[i] === "--question" || words[i] === "--blocker") opts.kind = words[i].slice(2);
     else text.push(words[i]);
   }
-  const r = await call("say", { cwd, text: text.join(" "), ...(to && to !== "everyone" ? { to: to.replace(/^@/, "") } : {}), ...opts });
+  // The person, typing in Kodr: no session (it would read as the agent), and "via" so peers see "the user, through Kodr".
+  const r = await call("say", { cwd, text: text.join(" "), ...(to && to !== "everyone" ? { to: to.replace(/^@/, "") } : {}), ...opts, via: "Kodr" });
   out({ ok: true, to: r.to ?? [], woke: r.woke ?? [] });
 } else out({ error: `unknown verb ${verb}` });
 } catch (e) { if (!(e instanceof Stop)) throw e; }
@@ -98,6 +99,7 @@ async function selfCheck() {
     claims: [{ id: "c1", session: "aaaaaaaa-1", name: "blocks", path: "mod/x", why: "w" }],
     notes: [{ id: 7, repo: "r", ts: 5, author: "session @blocks", text: "a note" }],
     unnote: {},
+    say: { to: ["blocks"], woke: ["blocks"] },
   };
   const server = http.createServer((req, res) => {
     let body = "";
@@ -133,6 +135,9 @@ async function selfCheck() {
   assert.deepEqual(await runAsync("unnote", "/repo", "7"), { ok: true });
   assert.deepEqual(seen.at(-1), ["unnote", "tok", { cwd: path.resolve("/repo"), id: 7 }]);
   assert.deepEqual(await runAsync("unnote", "/repo", "99"), { error: "no note #99 on this repo's board" });
+  // A Reply typed in Kodr's chat is the person's: no session, and "via": "Kodr", so peers read it as the user through Kodr.
+  assert.deepEqual(await runAsync("say", "/repo", "@blocks", "go", "ahead", "--re", "q1234567"), { ok: true, to: ["blocks"], woke: ["blocks"] });
+  assert.deepEqual(seen.at(-1), ["say", "tok", { cwd: path.resolve("/repo"), text: "go ahead", to: "blocks", re: "q1234567", via: "Kodr" }]);
   server.close();
   fs.rmSync(home, { recursive: true, force: true });
   console.log("kodr-yap: ok");

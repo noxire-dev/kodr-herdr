@@ -44,6 +44,8 @@ function parse(s) {
       return { kind: "yap", dir: "in", type: m[1].toLowerCase(), id: m[2], ...who(m[3]), text: m[4] };
     if ((m = /^From (.+?)(?:, answering (\w+))?: ([\s\S]*)$/.exec(s))) return { kind: "yap", dir: "in", type: "say", re: m[2] ?? null, ...who(m[1]), text: m[3] };
     if ((m = /^New note on the board, #(\d+) from (.+?): ([\s\S]*)$/.exec(s))) return { kind: "yap", dir: "in", type: "note", note: m[1], ...who(m[2]), text: m[3] };
+    // yap's crew reporting on a goal this session handed it.
+    if ((m = /^The crew merged goal (\d+), which you handed it: ([\s\S]*)$/.exec(s))) return { kind: "yap", dir: "in", type: "goal", goal: Number(m[1]), from: "the crew", sender: null, text: m[2] };
     return { kind: "yap", dir: "in", type: "say", from: "yap", sender: null, text: s };
   }
 }
@@ -288,7 +290,10 @@ export function feed(t) {
   if (tasks.size) todos = [...tasks.values()].filter((x) => x.status !== "deleted");
   const latest = turns.at(-1) ?? null;
   const { mode, live } = screen(t);
-  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, reviewed, latest, todos, rows: rows.slice(-MAX_ROWS) };
+  // The crew's report on a goal whose card is in this chat is already on that card: one copy.
+  const carded = new Set(rows.filter((r) => r.kind === "crew").map((r) => r.goal));
+  const shown = rows.filter((r) => !(r.type === "goal" && carded.has(r.goal)));
+  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, reviewed, latest, todos, rows: shown.slice(-MAX_ROWS) };
 }
 
 // The permission mode Claude's status line shows right now (Shift+Tab cycles it); null while a
@@ -424,6 +429,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const cr = feed(t).rows;
     fs.rmSync(d, { recursive: true, force: true });
     assert.deepEqual(cr.filter((r) => r.kind === "crew").map((r) => r.goal), [12]);
+    // The crew's report on a goal this session handed it (yap wakes the session with it): a crew report, folded into
+    // that goal's card when the chat has one, shown on its own when it doesn't.
+    const report = "Messages for you through yap:\n- The crew merged goal 12, which you handed it: Added the parser split.\nSecond line.";
+    assert.deepEqual(yapMessages(report).map((m) => [m.type, m.goal, m.from, m.text]), [["goal", 12, "the crew", "Added the parser split.\nSecond line."]]);
+    const hook = (text) => ({ type: "attachment", attachment: { type: "hook_additional_context", content: [text] } });
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "t.jsonl"), [...crew, hook(report), hook(report.replace("goal 12", "goal 40"))].map((x) => JSON.stringify(x)).join("\n"));
+    fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
+    const rr = feed(t).rows;
+    fs.rmSync(d, { recursive: true, force: true });
+    assert.deepEqual(rr.filter((r) => r.type === "goal").map((r) => r.goal), [40]); // 12 has a card: no second copy
     console.log("feed: ok");
   } else {
     // Crew cards carry the crew's live state: one read of yap's daemon, only when the chat has one.
