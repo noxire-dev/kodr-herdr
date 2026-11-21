@@ -56,17 +56,23 @@ export function yapSay(b) {
   if (b.name === "mcp__yap__say" || b.name === "mcp__plugin_yap_yap__say")
     return { kind: "yap", dir: "out", id: b.id, to: b.input?.to ? `@${String(b.input.to).replace(/^@/, "")}` : "everyone", type: b.input?.kind ?? "say", re: b.input?.re ?? null, text: String(b.input?.text ?? "") };
   if (b.name !== "Bash" && b.name !== "PowerShell") return null;
-  const cmd = String(b.input?.command ?? "").trim();
-  if (!/^yap say\s/.test(cmd)) return null;
-  const words = cmd.slice(8).match(/'[^']*'|"(?:\\.|[^"])*"|\S+/g) ?? [];
+  // Shell words: quoted strings, the operators that end a command (&& || ; | newline), and plain words. A `yap say`
+  // may follow another command; its message ends at the next operator or redirect.
+  const tokens = String(b.input?.command ?? "").match(/'[^']*'|"(?:\\.|[^"])*"|&&|\|\||[;|\n]|[^\s;|&'"]+/g) ?? [];
+  const op = (w) => /^(&&|\|\||[;|\n])$/.test(w);
+  const at = tokens.findIndex((w, i) => w === "yap" && tokens[i + 1] === "say" && (i === 0 || op(tokens[i - 1])));
+  if (at < 0) return null;
+  const end = tokens.findIndex((w, i) => i > at + 1 && (op(w) || /^\d?>/.test(w)));
+  const words = tokens.slice(at + 2, end < 0 ? undefined : end);
+  const unquote = (w) => w.replace(/^'([\s\S]*)'$|^"([\s\S]*)"$/, (_m, a, b2) => a ?? b2.replace(/\\(.)/g, "$1"));
   let type = "say", re = null, to = "everyone";
   const rest = [];
   for (let i = 0; i < words.length; i++) {
-    const w = words[i];
+    const w = unquote(words[i]);
     if (w === "--question" || w === "--blocker") type = w.slice(2);
-    else if (w === "--re") re = words[++i] ?? null;
+    else if (w === "--re") re = unquote(words[++i] ?? "") || null;
     else if (!rest.length && w.startsWith("@")) to = w;
-    else rest.push(w.replace(/^'([\s\S]*)'$|^"([\s\S]*)"$/, (_m, a, b2) => a ?? b2.replace(/\\(.)/g, "$1")));
+    else rest.push(w);
   }
   return { kind: "yap", dir: "out", id: b.id, to, type, re, text: rest.join(" ") };
 }
@@ -328,6 +334,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const said = yapSay({ name: "Bash", id: "x", input: { command: `yap say --question --re ab12 @auth "can I take \\"login\\"?"` } });
     assert.deepEqual([said.type, said.re, said.to, said.text], ["question", "ab12", "@auth", 'can I take "login"?']);
     assert.equal(yapSay({ name: "Bash", input: { command: "yappy say hi" } }), null);
+    // The skill quotes the recipient ('@tasks'); the message ends at the shell's next command; a say after another command counts.
+    const chained = yapSay({ name: "Bash", input: { command: `yap say '@tasks' "No collision: I'm in kodr-pane." && cat >> a.js <<'JS'\nexport const x = 1;\nJS` } });
+    assert.deepEqual([chained.to, chained.text], ["@tasks", "No collision: I'm in kodr-pane."]);
+    const after = yapSay({ name: "Bash", input: { command: `cd repo && yap doing "x" >/dev/null; yap say '@tasks' hi there | tail -1` } });
+    assert.deepEqual([after.to, after.text], ["@tasks", "hi there"]);
+    assert.deepEqual([yapSay({ name: "Bash", input: { command: `yap say "a; b && c"` } }).text], ["a; b && c"]); // operators inside quotes are text
+    assert.equal(yapSay({ name: "Bash", input: { command: `echo "yap say hi"` } }), null);
     // A recorded session: tasks from TaskCreate/TaskUpdate, and an ask matched despite key order.
     const t = `selfcheck-${process.pid}`, d = terminalDir(t);
     fs.mkdirSync(path.join(d, "asks"), { recursive: true });
