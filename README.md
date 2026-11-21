@@ -1,78 +1,109 @@
-# kodr-herdr
+# Kodr for Herdr
 
-Kodr on herdr: Claude Code's own terminal with a chat view you switch to in the same pane, a git
-checkpoint per turn, checks Kodr runs from the base commit (the agent can't edit them), and a
-review queue. Node only; Windows and macOS.
+Kodr turns Herdr's Claude Code panes into a workbench. Each Claude keeps its real terminal, and
+**Terminal | Chat** in the pane header switches the same session to a structured chat. Around that, Kodr adds what an
+agent's work needs before you trust it:
+
+- **Chat**: your message, then one "Worked for 1m 32s · 6 tool calls" line per turn holding the narration, thinking and
+  tool calls, then the answer and a changed-files card. Permission asks, questions and plans are cards you answer in
+  the chat or the terminal. `/` commands, `$` skills, `@` files, pasted images, pictures a tool brought back, Ctrl+F.
+- **Checkpoints**: every turn ends with a git checkpoint (`refs/kodr/checkpoints/…`), so you can see what each turn did.
+- **Checks the agent can't edit**: with `.kodr/checks.json` in the repo, Kodr runs your checks after each turn from the
+  base commit's copy of the test files, so editing a test can't make it pass.
+- **Review**: a queue of turns to read, with their diffs and check results.
+- **Mission**: a board for the repo you're in. Today it shows a [Rinai](https://github.com/noxire-dev/gh-rinai) board:
+  start an agent on a card in its own worktree, have a read-only Claude review the branch, send the findings back
+  (review rounds), open the PR and squash-merge it, optionally all by itself. Agents' own task lists come next.
+- **Preview**: the dev servers running in your terminals, one key to open them.
+- **Notifications** (Windows): a desktop toast when a Claude needs you or finishes while you're elsewhere, per space.
+
+Node only (plus one PowerShell script for the Windows notifications).
+
+## Status
+
+Early. Built and used daily on **Windows**; macOS is meant to work but hasn't been run yet. Desktop notifications are
+Windows-only. Bug reports with `herdr-app status` output are welcome.
+
+## Needs
+
+- Herdr: `herdr-app` and `herdr-core` (`hc`) on your PATH. Built against herdr-app 0.1.16, hc 0.1.21.
+- [Claude Code](https://claude.com/claude-code) (`claude` on your PATH) and git.
+- Node 18 or newer (tested on 24).
+- Optional:
+  - `gh` with [gh-rinai](https://github.com/noxire-dev/gh-rinai) for Mission's board, PRs and merges;
+  - [yap](https://github.com/noxire-dev/yap), so the chat shows messages between sessions;
+  - Deft, the browser extension the agent drives (not published yet). Without it, Preview opens your default browser.
+
+## Install
+
+```sh
+git clone https://github.com/noxire-dev/kodr-herdr
+cd kodr-herdr
+node bin/install.mjs
+```
+
+It copies Kodr's mods, a theme and the `kodr` layout into Herdr's home (`~/.config/herdr-app`, or `HERDR_APP_HOME`). It
+also adds **Claude (Kodr)** to Herdr's new-agent menu, and binds Kodr's keys where they're free in the `kodr` layout.
+Your own layouts and keys are left alone. Run it again after `git pull`.
+
+Kodr's Claude Code hooks are loaded only by sessions started as **Claude (Kodr)**:
+`claude --settings ~/.kodr-herdr/claude-settings.json`. To have every Claude in Herdr use them instead, run
+`node bin/install.mjs --global`. That backs up `~/.claude/settings.json` first, and `--local` takes the hooks back
+out. The hooks do nothing outside a Herdr terminal.
+
+To remove Kodr, run `node bin/install.mjs --uninstall`. It takes Kodr's hooks out of `~/.claude/settings.json` (backed
+up first), and its mods, theme, layout, menu entry and keys out of Herdr. Your own entries stay. Kodr's state in
+`~/.kodr-herdr` stays too; delete that folder yourself.
 
 ## Use
-- `node bin/install.mjs` installs the mods, the Zed-style theme and the `kodr` layout into herdr,
-  and adds **Claude (Kodr)** to herdr's new-agent menu (`+`).
-- In any Claude Code pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`). A Claude not
-  started from Claude (Kodr) is attached on the way (`feed/kodr-attach.mjs`): chat works, but permission cards,
-  checkpoints and checks need the Kodr hooks.
-- While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
-  **Queue | Steer** switch says; Ctrl+Enter does the other.
-- The chat reads like the terminal folds it: your message as a bubble on the right, one "Worked for 1m 32s · 6 tool
-  calls · 2 edits ›" line holding the turn's narration, thinking and tool calls (click to open), the answer, and a
-  changed-files card with Review →. While Claude works, the line reads "Working for …" over what it last said and a live
-  block mirroring the terminal's spinner and current step; permission and question cards never hide in the fold.
-- The chat: `/` commands, `$` skills, `@` files, paste an image, drop a file. Claude's questions,
-  plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
-  (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass.
-  Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply; an open tool shows
-  Copy on its command. New rows fade in; scrolled up, the chat stays put and offers Jump to latest.
-  Claude's thinking, which the terminal shows and which often carries its progress notes, is a muted line among the
-  tool calls; a click shows all of it.
-  A picture a tool brought back (a Read of a PNG, a browser screenshot) shows under the turn line, with the call that
-  made it; the feed keeps each in herdr's `data/kodr-chat/img/`, since mods draw images only from there.
-  `Ctrl+F` finds in the chat: hits marked in the text, "2 of 5", Enter / ↑ the older hit, Shift+Enter / ↓ the newer, Esc
-  closes; the current hit opens its turn and scrolls into view. From a script: `kodr-chat.find:<terminal>:<query>`,
-  `find-next:<terminal>`, `find-prev:<terminal>`, `find-close:<terminal>`.
-- The kodr layout's Agents list (`mod/kodr-agents`, herdr's own list copied) puts each agent's stage under its row:
-  the task Claude has in progress, else its `yap doing` line, with how far through its task list it is ("Adding the
-  stage line 2/5"). Agents with neither keep herdr's one-line row. Data: `feed/kodr-stages.mjs`.
-- Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
-  commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
-  (`kodr-review.next`, `kodr-review.reviewed`).
-- Mission (the Mission button or `Ctrl+Shift+G`): the Rinai board of the space's repo. A card with a worktree has
-  **Review**: a read-only Claude (`claude -p`, Read/Grep/git diff only) reads the branch's diff against the default branch
-  and the brief, and the card lists blockers, majors and minors with a fix each; **Send to its Claude** types the ones to
-  fix into the card's agent. A new commit marks the review out of date. Review model: `reviewModel` in
-  `~/.kodr-herdr/config.json` (or `KODR_REVIEW_MODEL`). The review never merges. After a clean review of the latest commit
-  the card offers **Open PR** (pushes the branch, opens a PR into the default branch that closes the issue), **Push to PR**
-  when the branch moved on, then **Squash and merge** (`gh pr merge --squash --match-head-commit`, the reviewed commit only),
-  then Move to Done (Squash and merge moves it itself). After a merge the card's worktree and branch (local and on origin)
-  go, and its Claude is ended, unless they hold work the merge doesn't (uncommitted changes, commits after the merged one):
-  then the card says why they were kept. **Send to its Claude** arms review rounds: when that Claude's turn ends (the
-  Stop hook), the review runs again, and what's left goes back to it, up to the round limit; the card shows "Round N of M".
-  Rows and cards show the card Claude's task list (done/total) and how long its session has run.
-  Repo settings (the gear, or `kodr-mission.settings`; `~/.kodr-herdr/repos.json` by owner/repo, this machine only):
-  a **setup command** run in a new worktree before its Claude starts (the card shows it running; failed shows the output
-  with Retry setup / Start anyway), an **accept command** run in the main checkout after a card moves to Done (shown on
-  the Done card), **review rounds** (default 3), and **auto-merge**, off by default: on, a clean review of the latest
-  commit opens the PR, squash-merges it, cleans up and moves the card to Done by itself. Auto steps are logged to
-  `~/.kodr-herdr/mission.log`. `kodr-mission.open-<N>` opens a card.
-- Desktop notifications (Windows): when a Claude needs you or finishes while you're elsewhere. Per space in the
-  `Ctrl+Shift+M` menu: All, Needs me (only permissions and questions), Off.
-- Preview (`Ctrl+Shift+U`, `mod.open:kodr-preview`): the dev servers running in herdr's terminals, the shown space's
-  first: any local port that answers HTTP and whose process descends from a terminal (an agent's background
-  `npm run dev` included). Enter opens it in [Deft](../../zen-agent), a new tab in the browser the agent drives through
-  Deft's MCP tools, so both of you see the same page; Ctrl+Enter or **Browser** opens the default browser instead.
-  `feed/kodr-ports.mjs` does the scan and the Deft call. Deft reaches Kodr sessions as a user-scope MCP server; Kodr adds nothing.
 
-`.kodr/checks.json`: `{ "setup": "npm ci", "pin": ["test/**", "**/*.test.js"], "checks": [{ "name": "test", "run": "npm test" }] }`.
-Pinned paths are put back as the base commit has them before the checks run, so editing a test can't make it pass.
-Bypass is offered (the session starts with `--allow-dangerously-skip-permissions`) but never the default.
+Switch to the `kodr` layout, start **Claude (Kodr)** from `+`, and press `Ctrl+Shift+J` to flip between the terminal
+and the chat.
 
-## Keys (kodr layout)
-- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes and chat options. `Ctrl+F` (in a chat): find. `Ctrl+Shift+U`: Preview.
-- The installer adds these to `keys.json` under `layout:kodr`, only where the key is free.
-- Task lists need `CLAUDE_CODE_ENABLE_TASKS=true` in Claude's environment.
+| Key (kodr layout) | What it does |
+|---|---|
+| `Ctrl+Shift+J` | Terminal ⇄ Chat for this Claude |
+| `Ctrl+Shift+M` | Permission mode, chat options, this space's notifications |
+| `Ctrl+F` (in a chat) | Find in the chat |
+| `Ctrl+Shift+R` | Review this session's turns |
+| `Ctrl+Shift+G` | Mission |
+| `Ctrl+Shift+H` | Past sessions, to resume one |
+| `Ctrl+Shift+U` | Preview |
 
-## Pieces
-- `hooks/kodr-hook.mjs`: SessionStart, PermissionRequest and Stop hooks, loaded only via
-  `claude --settings ~/.kodr-herdr/claude-settings.json`. `kodr-verify.mjs` runs checks detached.
-- `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
-- `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`, `mod/kodr-preview` (with `feed/kodr-ports.mjs`); `herdr/` theme and layout.
+Checks, in `.kodr/checks.json` at the repo root:
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`.
+```json
+{ "setup": "npm ci", "pin": ["test/**", "**/*.test.js"], "checks": [{ "name": "test", "run": "npm test" }] }
+```
+
+`pin` lists the files restored to the base commit's version before the checks run.
+
+Mission's per-repo settings (the gear) are a setup command for new worktrees, an accept command after Done, review
+rounds, and auto-merge (off by default). They live in `~/.kodr-herdr/repos.json`, on this machine only.
+
+Every feature in detail, with command names for scripts and keys, is in [docs/reference.md](docs/reference.md).
+
+## What Kodr writes where
+
+- `~/.kodr-herdr/`: per-terminal state (`t/<terminal>/`), `config.json`, `repos.json`, `mission.log`.
+- Herdr's home: the mods, theme, layout, a `programs.json` entry and key bindings.
+- Your repos: checkpoint refs under `refs/kodr/`, and Mission's worktrees under Herdr's worktree folder.
+- `~/.claude/settings.json`: only with `--global`, backed up first.
+
+Nothing leaves your machine except what Claude Code, `gh` and git already send.
+
+## Develop
+
+[AGENTS.md](AGENTS.md) has how to try a change without touching your own setup, the self-checks, and what a change
+must cover. The self-checks:
+
+```sh
+node lib/checkpoint.mjs && node lib/verify.mjs && node lib/tasks.mjs && node feed/kodr-feed.mjs --self-check \
+  && node feed/kodr-mission.mjs --self-check && node feed/kodr-ports.mjs --self-check && node feed/kodr-yap.mjs --self-check \
+  && node hooks/kodr-hook.check.mjs && node mod/kodr-chat/blocks.check.mjs && node mod/kodr-chat/turns.check.mjs \
+  && node mod/kodr-mission/board.check.mjs && node mod/kodr-pane/attention.check.mjs
+```
+
+## License
+
+MIT

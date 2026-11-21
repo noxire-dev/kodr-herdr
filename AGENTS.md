@@ -34,5 +34,10 @@ in the person's tabs, and close it after: they may be typing there.
 Windows and macOS paths; the terminal and chat views of the same session; herdr's Agents list (a
 chat must never hide its agent); the review tab.
 
+## Docs
+README.md is for someone installing Kodr: what it is, install, uninstall, keys, what it writes where. docs/reference.md
+has every feature in detail with command names. A behaviour change updates the reference, and the README when a user
+would notice it. HANDOFF.md and NEEDS-YOU.md are working notes between sessions and the person.
+
 ## Finishing
 Checks pass, each changed view seen in a screenshot in its states (hover states via `kodr-chat.hovers`), README and this file still true.

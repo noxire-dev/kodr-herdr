@@ -4,6 +4,7 @@
 //   node bin/install.mjs --global  hooks in ~/.claude/settings.json (backed up first), so every Claude
 //                                  started in herdr gets them; outside herdr they exit at once
 //   node bin/install.mjs --local   moves them back out of ~/.claude/settings.json
+//   node bin/install.mjs --uninstall  takes Kodr out of herdr and ~/.claude/settings.json; ~/.kodr-herdr stays
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -31,6 +32,32 @@ const HOOKS = {
   SessionEnd: [{ hooks: [hook("end", 10)] }],
 };
 const isKodr = (entry) => (entry.hooks ?? []).some((h) => String(h.command ?? "").includes("kodr-hook.mjs"));
+const MODS = ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-preview", "kodr-agents"];
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+
+// Out again: the hooks from Claude's settings (backed up), Kodr's mods, theme, layout, menu entry and keys from
+// herdr. Your own layouts, keys and programs stay; so does ~/.kodr-herdr (Kodr's state; delete it yourself).
+if (process.argv.includes("--uninstall")) {
+  const file = path.join(os.homedir(), ".claude", "settings.json"), claude = readJson(file);
+  if (claude && Object.values(claude.hooks ?? {}).some((list) => list.some(isKodr))) {
+    const hooks = Object.fromEntries(Object.entries(claude.hooks).map(([k, list]) => [k, list.filter((e) => !isKodr(e))]).filter(([, list]) => list.length));
+    fs.copyFileSync(file, `${file}.kodr-backup-${Date.now()}`);
+    fs.writeFileSync(file, JSON.stringify({ ...claude, hooks }, null, 2));
+  }
+  for (const mod of MODS) fs.rmSync(path.join(app, "mods", mod), { recursive: true, force: true });
+  fs.rmSync(path.join(app, "themes", "kodr-zed.json"), { force: true });
+  fs.rmSync(path.join(app, "layouts", "kodr.json"), { force: true });
+  const programs = readJson(path.join(app, "programs.json"));
+  if (programs?.programs?.["claude-kodr"]) { delete programs.programs["claude-kodr"]; fs.writeFileSync(path.join(app, "programs.json"), JSON.stringify(programs, null, 2)); }
+  const keys = readJson(path.join(app, "keys.json")), kodr = keys?.["layout:kodr"];
+  if (kodr) {
+    for (const [k, v] of Object.entries(kodr)) if (/^(kodr-|mod.open:kodr-)/.test(String(v))) delete kodr[k];
+    if (!Object.keys(kodr).length) delete keys["layout:kodr"];
+    fs.writeFileSync(path.join(app, "keys.json"), JSON.stringify(keys, null, 2));
+  }
+  console.log(`Kodr is out of herdr and Claude's settings. Its state is still in ${home}; delete that folder to remove it too.`);
+  process.exit(0);
+}
 
 // Where the hooks live: --global puts them in the person's Claude settings, --local takes them out;
 // with neither, whatever was chosen last stays (the global file is the record).
@@ -56,7 +83,7 @@ fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(global 
 // Bypass is offered in the mode menu (the Shift+Tab cycle) but never the default.
 const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/"), "--allow-dangerously-skip-permissions"];
 fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/"), hc: hc.replace(/\\/g, "/"), launch }, null, 2));
-for (const mod of ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-preview", "kodr-agents"]) {
+for (const mod of MODS) {
   const to = path.join(app, "mods", mod);
   fs.rmSync(to, { recursive: true, force: true });
   fs.cpSync(path.join(root, "mod", mod), to, { recursive: true });

@@ -1,6 +1,6 @@
 // Dev servers running in herdr's terminals, for the Preview mod (mod/kodr-preview).
 //   node feed/kodr-ports.mjs              → { servers: [{ port, url, title, terminal, space, where, command }], deft }
-//                                           deft: Deft (github.com/noxire-dev/zen-agent) is installed; without it Preview uses the browser
+//                                           deft: Deft (browser extension the agent drives) is installed; without it Preview uses the browser
 //   node feed/kodr-ports.mjs --open URL   → opens URL in Deft (a new tab in the browser with Deft), { ok } or { error }
 //   node feed/kodr-ports.mjs --self-check
 // A server is a TCP port listening on this computer whose process descends from a live terminal's process
