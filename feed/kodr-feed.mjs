@@ -178,6 +178,8 @@ export function feed(t) {
       for (const c of [].concat(l.attachment.content ?? [])) for (const m of yapMessages(String(c))) rows.push(m);
       continue;
     }
+    // After auto-compaction Claude Code writes its summary as a user line; the terminal shows only a divider.
+    if (l.type === "user" && l.isCompactSummary) { rows.push({ kind: "note", text: "Context compacted: earlier turns were summarized for Claude" }); continue; }
     if (l.type === "user" && !l.isMeta) {
       const c = l.message?.content;
       if (typeof c === "string") {
@@ -380,6 +382,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     assert.equal(im[2].images, undefined);
     fs.rmSync(app, { recursive: true, force: true });
     if (was === undefined) delete process.env.HERDR_APP_HOME; else process.env.HERDR_APP_HOME = was;
+    // Claude Code's compaction summary is a user line it wrote, not the person's message: a note, not a bubble.
+    const compact = [
+      { type: "user", uuid: "c0", message: { content: "my real message" } },
+      { type: "system", subtype: "compact_boundary", content: "Conversation compacted" },
+      { type: "user", uuid: "c1", isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { content: "This session is being continued from a previous conversation that ran out of context. ..." } },
+    ];
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "t.jsonl"), compact.map((x) => JSON.stringify(x)).join("\n"));
+    fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
+    const cm = feed(t).rows;
+    fs.rmSync(d, { recursive: true, force: true });
+    assert.deepEqual(cm.map((r) => [r.kind, r.text]), [["user", "my real message"], ["note", "Context compacted: earlier turns were summarized for Claude"]]);
     console.log("feed: ok");
   } else process.stdout.write(JSON.stringify(feed(process.argv[2]) ?? { none: true }));
 }
