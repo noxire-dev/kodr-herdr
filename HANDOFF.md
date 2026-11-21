@@ -41,6 +41,10 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   check `blocks.check.mjs`), Copy beside Quote, Copy on an open tool's command, a soft shadow on user message/composer/permission
   card, composer border in the accent while typing, Deft's block caret on Working, multi-line commands cut to their first line.
   Seen in screenshots; the Copy click itself (clipboard write) not exercised: no way to click from the agent.
+- Calmer arrival: Copy/Quote moved from a hover overlay (it covered the text) to the turn's end line (seen live). New rows
+  fade in over 220ms, driven by the view (`fade()`), not GPUI's `transition`: with `transition` an arrived reply stayed at
+  opacity 0. Scrolled up (wheel `away` > 0) the chat stops following and shows Jump to latest; sending follows again.
+  NOT SEEN: the self-driven fade and Jump to latest (the person was using the window; no wheel from the agent).
 
 ## Next (approved 2026-11-21: "go ahead")
 Review before merge, Shepherdr's next piece. Run `kickoff` first: read how shepherdr (github.com/eliasstravik/shepherdr) does

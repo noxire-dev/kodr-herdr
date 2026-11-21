@@ -31,6 +31,7 @@ const TOOL_VERB = { Read: "Read", Write: "Write", Edit: "Edit", MultiEdit: "Edit
   Grep: "Search", Glob: "Find", WebFetch: "Fetch", WebSearch: "Search the web", Task: "Agent", Agent: "Agent",
   TodoWrite: "Update plan", TaskCreate: "Add task", TaskUpdate: "Update task", TaskList: "List tasks", Skill: "Skill", AskUserQuestion: "Question", ExitPlanMode: "Plan" };
 const MAX_W = 820;
+const FADE_MS = 220;
 
 // "claude-haiku-5-5" → "Haiku 5.5"
 const modelName = (m) => {
@@ -56,6 +57,11 @@ export default class KodrChat extends View {
     this.todosOpen = true;
     this.hover = null; // the reply row under the pointer (its Quote button)
     this.copied = null; // the Copy button that just copied, for its "Copied" tick
+    this.follow = true; // keep the newest row in view; off while the person has scrolled up to read
+    this.away = 0; // how far up they've scrolled, in pixels, as the wheel reported it
+    this.unseen = false; // rows arrived while they were scrolled up
+    this.newFrom = Infinity; // rows from this index just arrived and fade in from bornAt (Deft's arrival)
+    this.bornAt = 0;
     this.typing = false; // the message box has the keyboard
     this.yap = null; // the YAP daemon's view of this repo (feed/kodr-yap.mjs peers), null while unknown or down
     this.yapOpen = false;
@@ -126,7 +132,18 @@ export default class KodrChat extends View {
         if (!next.none && this.target === t) {
           next.mode ??= this.view?.mode ?? null; // a dialog hides the status line: keep the last mode
           const last = JSON.stringify(next.rows.at(-1)), prev = JSON.stringify(this.view?.rows?.at(-1));
-          if (last !== prev || next.rows.length !== this.view?.rows?.length) this.stick = true;
+          if (last !== prev || next.rows.length !== this.view?.rows?.length) { if (this.follow) this.stick = true; else this.unseen = true; }
+          const before = this.view?.session === next.session ? this.view.rows.length : null;
+          if (before != null && next.rows.length > before) {
+            this.newFrom = before;
+            this.bornAt = Date.now();
+            // Driven here, not by a GPUI transition: it always ends fully drawn, even if no frame came in between.
+            cx.spawn(async (cx) => {
+              while (Date.now() - this.bornAt < FADE_MS) { await cx.sleep(16); cx.notify(); }
+              if (this.newFrom === before) this.newFrom = Infinity;
+              cx.notify();
+            });
+          }
           this.view = next;
           const draft = shared("kodr.fork.draft");
           if (draft?.session === next.session) { setShared("kodr.fork.draft", null); if (!this.input.value().trim()) this.input.set_value(draft.text); }
@@ -319,8 +336,7 @@ export default class KodrChat extends View {
     this.menu = null;
     if (text) this.pending.push({ text, at: Date.now(), queued: busy && !now });
     this.images = [];
-    this.stick = true;
-    cx.notify();
+    this.jump(cx);
     cx.spawn(async (cx) => {
       if (now && busy) await hc(["interrupt", t]);
       await (text ? hc(["send", t, text]) : hc(["keys", t, "enter"]));
@@ -434,6 +450,31 @@ export default class KodrChat extends View {
     });
   }
 
+  // Ease-out from 0 to 1 over FADE_MS since the rows arrived.
+  fade() {
+    const p = Math.min(1, (Date.now() - this.bornAt) / FADE_MS);
+    return 1 - (1 - p) ** 3;
+  }
+
+  // Back to the newest row, following again.
+  jump(cx) {
+    this.follow = true;
+    this.away = 0;
+    this.unseen = false;
+    this.stick = true;
+    cx.notify();
+  }
+
+  // The wheel moving up (positive y) stops following; back down to where it started follows again.
+  wheel(e, cx) {
+    this.away = Math.max(0, this.away + (e.delta?.y ?? 0));
+    const follow = this.away < 4;
+    if (follow === this.follow) return;
+    this.follow = follow;
+    if (follow) this.unseen = false;
+    cx.notify();
+  }
+
   interrupt(cx) {
     const t = this.target;
     cx.spawn(async () => { await hc(["interrupt", t]); });
@@ -495,19 +536,12 @@ export default class KodrChat extends View {
   }
 
   // Prose as markdown; each fenced code block drawn on its own with a Copy button that's always there.
+  // Copy and Quote for the whole reply sit on the turn's end line, never over the text.
   reply(r, i, t) {
-    const over = this.hover === i;
-    return v_flex().id(`t${i}`).relative().py(4).text_color(t.foreground)
-      .on_hover((h, cx) => { if (h) this.hover = i; else if (this.hover === i) this.hover = null; cx.notify(); })
+    return v_flex().id(`t${i}`).py(4).text_color(t.foreground)
       .children(splitBlocks(r.text).map((b, k) => b.kind === "md"
         ? TextView.markdown(`md${i}-${k}`, b.text).selectable()
-        : this.codeBlock(`cb${i}-${k}`, b, t)))
-      .when(over, (el) => el.child(h_flex().absolute().top(2).right(0).gap(4)
-        .child(this.copyChip(`cr${i}`, r.text, t, t.chrome))
-        .child(div().id(`qt${i}`).px(6).h(20).flex().items_center()
-          .rounded(3).border_1().border_color(t.border).bg(t.chrome).text_size(11.5).text_color(t.muted).cursor_pointer()
-          .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.quote(r.text, cx))
-          .child("Quote"))));
+        : this.codeBlock(`cb${i}-${k}`, b, t)));
   }
 
   codeBlock(key, b, t) {
@@ -606,37 +640,47 @@ export default class KodrChat extends View {
     return open ? v_flex().child(fold).child(list()) : fold;
   }
 
-  end(r, i, t) {
+  end(r, i, t, said) {
     const stat = (r.stat || "")
       .replace(/(\d+) files? changed/, (_m, n) => `${n} file${n === "1" ? "" : "s"}`)
       .replace(/, (\d+) insertions?\(\+\)/, " +$1").replace(/, (\d+) deletions?\(-\)/, " −$1");
     const checks = { running: ["checks running", t.working], pass: ["checks pass", t.done], fail: ["checks failed", t.blocked] }[r.checks];
     const parts = [r.ms != null ? `${(r.ms / 1000).toFixed(1)}s` : null, stat, r.checkpoint?.slice(0, 7)].filter(Boolean);
-    if (!parts.length && !checks) return div().id(`e${i}`).h(10);
+    if (!parts.length && !checks && !said) return div().id(`e${i}`).h(10);
+    const act = (id, label, glyph, onClick) => div().id(id).px(6).h(18).flex().gap(4).items_center().rounded(3).cursor_pointer()
+      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => onClick(cx))
+      .when(Boolean(glyph), (el) => el.child(svg(icon(glyph)).size(12))).child(label);
+    const copied = this.copied === `cr${i}`;
     return h_flex().id(`e${i}`).h(22).mt(4).gap(6).items_center().text_size(11.5).text_color(t.dim)
       .child(parts.join(" · "))
       .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(`· ${checks[0]}`)))
       .when(Boolean(r.checkpoint), (el) => el.child(div().id(`rv${i}`).ml(4).px(6).h(18).flex().items_center().rounded(3).cursor_pointer()
-        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →")));
+        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →")))
+      .when(Boolean(said), (el) => el.child(div().flex_1())
+        .child(act(`cr${i}`, copied ? "Copied" : "Copy", copied ? "check" : "copy", (cx) => this.copy(`cr${i}`, said.text, cx)))
+        .child(act(`qt${i}`, "Quote", null, (cx) => this.quote(said.text, cx))));
   }
 
+  // [key, element, fresh]: the key is the item's first row, so an item keeps its place as rows arrive;
+  // fresh items fade in. A user row doesn't: it was on screen already as the pending message.
   rows(rows, t) {
     const out = [];
+    let said = null; // the turn's latest reply, for the end line's Copy and Quote
     this.firstUser = rows.findIndex((r) => r.kind === "user");
     for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
-      if (r.kind === "user") out.push(this.user(r, i, t));
-      else if (r.kind === "text") out.push(this.reply(r, i, t));
+      const r = rows[i], at = i, add = (el, fade = true) => out.push([`r${at}`, el, fade && at >= this.newFrom]);
+      if (r.kind === "user") { said = null; add(this.user(r, i, t), false); }
+      else if (r.kind === "text") { said = r; add(this.reply(r, i, t)); }
       else if (r.kind === "tool") {
         const group = [r];
         while (rows[i + 1]?.kind === "tool") group.push(rows[++i]);
-        out.push(div().id(`g${i}`).py(2).child(this.tools(group, t)));
-      } else if (r.kind === "end") out.push(this.end(r, i, t));
-      else if (r.kind === "yap") out.push(yapRow(this, r, i, t));
-      else if (r.kind === "note") out.push(h_flex().id(`n${i}`).h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
+        add(div().id(`g${at}`).py(2).child(this.tools(group, t)));
+      } else if (r.kind === "end") { add(this.end(r, i, t, said)); said = null; }
+      else if (r.kind === "yap") add(yapRow(this, r, i, t));
+      else if (r.kind === "note") add(h_flex().id(`n${i}`).h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
         .child(div().h(1).w(16).bg(t.border)).child(r.text).child(div().h(1).flex_1().bg(t.border)));
     }
-    this.pending.forEach((p, k) => out.push(this.user({ text: p.text }, `p${k}`, t, p)));
+    this.pending.forEach((p, k) => out.push([`p${k}`, this.user({ text: p.text }, `p${k}`, t, p), false]));
     return out;
   }
 
@@ -748,19 +792,25 @@ export default class KodrChat extends View {
         .child(this.error ? `Couldn't read this session: ${this.error}` : this.target ? "Loading the conversation…" : "Open a Claude terminal started with Kodr to see its chat.");
     }
     const items = this.rows(v.rows, t);
-    if (!items.length) items.push(v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(12.5)
+    if (!items.length) items.push(["empty", v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(12.5)
       .child(div().text_size(14).text_color(t.muted).child("Ask Claude anything"))
-      .child("/ commands · $ skills · @ files · paste an image"));
-    // Deft's block caret, blinking on the one-second tick.
-    if (status === "working") items.push(h_flex().id("working").h(26).gap(8).items_center().px(4)
+      .child("/ commands · $ skills · @ files · paste an image")]);
+    // Deft's block caret, pulsing natively.
+    if (status === "working") items.push(["working", h_flex().id("working").h(26).gap(8).items_center().px(4)
       .font_family(settings().font_family ?? "monospace").text_size(12).text_color(t.muted)
-      .child(div().w(7).h(14).bg(this.ticks % 2 ? t.working : t.background)).child("Working"));
-    items.push(div().id("bottom").h(16));
+      .child(div().w(7).h(14).bg(t.working).loop("opacity", { from: 0.15, to: 1, period: 1060 })).child("Working")]);
+    items.push(["bottom", div().id("bottom").h(16)]);
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
     return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .on_drop((e, cx) => this.drop(e.paths, cx))
       .child(v_flex().id("thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(20).items_center()
-        .children(items.map((el, i) => div().id(`row${i}`).w_full().max_w(MAX_W).child(el))))
+        .on_scroll_wheel((e, cx) => this.wheel(e, cx))
+        .children(items.map(([key, el, fresh]) => div().id(`row-${key}`).w_full().max_w(MAX_W)
+          .opacity(fresh ? this.fade() : 1).child(el))))
+      .when(this.unseen && !this.follow, (el) => el.child(h_flex().flex_none().justify_center().pt(6)
+        .child(div().id("jump").px(10).h(24).flex().gap(6).items_center().rounded(4).border_1().border_color(t.border).bg(t.chrome).shadow_sm()
+          .text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.jump(cx))
+          .child(svg(icon("chevron-down")).size(12)).child("Jump to latest"))))
       .when(Boolean(this.error), (el) => el.child(div().px(20).py(4).text_size(11.5).text_color(t.blocked).child(this.error)))
       .child(v_flex().flex_none().px(20).pt(8).pb(14).items_center().child(this.composer(t, status)));
   }
