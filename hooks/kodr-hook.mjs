@@ -34,6 +34,12 @@ if (event === "session") {
   const same = prev?.session === input.session_id;
   writeJson(file, { session: input.session_id, transcript: input.transcript_path, cwd: input.cwd, base: same ? prev.base : head(input.cwd) });
   if (!same) for (const f of ["turns.json", "reviewed"]) fs.rmSync(path.join(dir, f), { force: true });
+  // Kodr's todo board (Mission shows it): how this agent adds to it.
+  const todo = `node "${fileURLToPath(new URL("../feed/kodr-todo.mjs", import.meta.url)).replace(/\\/g, "/")}"`;
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext:
+    `Kodr Mission has a todo board for this repo that the person watches. For work bigger than one turn, put it there: ` +
+    `${todo} add "<title>" [--body "<details>"], then start <id> when you begin, note <id> "<progress>", block <id> "<why>", done <id>. ` +
+    `${todo} list shows the open ones; pick up one that fits before adding a duplicate.` } }));
 } else if (event === "end") {
   const file = path.join(dir, "session.json");
   const prev = readJson(file, null);

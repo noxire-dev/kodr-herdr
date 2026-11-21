@@ -16,8 +16,11 @@ const session = (id, entry) => execFileSync(process.execPath, [hook, "session"],
   env: { ...process.env, HC_TERMINAL_ID: t, CLAUDE_CODE_ENTRYPOINT: entry },
 });
 try {
-  session("real", "cli");
-  session("nested", "sdk-cli");
+  // The terminal's own Claude is told how to add to Mission's todo board; a nested one hears nothing.
+  const told = JSON.parse(String(session("real", "cli"))).hookSpecificOutput;
+  assert.equal(told.hookEventName, "SessionStart");
+  assert.match(told.additionalContext, /kodr-todo\.mjs" add/);
+  assert.equal(String(session("nested", "sdk-cli")), "");
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "session.json"), "utf8")).session, "real");
   // SessionEnd marks the session ended (the pane stops offering Chat); another session's end doesn't; a new one clears it.
   const hookRun = (event, id) => execFileSync(process.execPath, [hook, event], { input: JSON.stringify({ session_id: id, transcript_path: `/x/${id}.jsonl`, cwd: dir }),

@@ -124,6 +124,15 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   with yap doing lines; 2/5 with a task in progress (fixture on t1t, restored). Not seen: a blocked or done row with a
   stage. Re-copy herdr's `agents` when herdr updates it (Kodr parts marked "Kodr:").
 
+- Mission as Kodr's own (user, 2026-11-21): one stack, Agents (status, stage, n/m; click goes) -> Todos -> Issues · Rinai.
+  Todos = `feed/kodr-todo.mjs` (+ `--self-check`, incl. 4 parallel writers): a per-repo board in ~/.kodr-herdr/boards/,
+  keyed by main checkout, no git/GitHub needed; agents learn the commands from the SessionStart hook's context. A todo is
+  tied to the agent that `start`ed it (not the one that added it). Mod: + add box, todo card (Go to it / Start a Claude on
+  it, Move, Delete asks once, notes), `kodr-mission.todo-<N>` / `add-todo`. Rinai failing is a dim line, not the panel.
+  Seen: stack with real todos (2 blocked, 1 ongoing, 2 todo), Rinai "not connected", a todo card. NOT exercised: Start a
+  Claude on it (opens a real agent), the add box on screen, Delete's confirm (no clicks from the agent), empty states.
+  Next for Mission: brief done-when 3-4 (yap asks with Reply, notes/claims) on `kodr-yap.mjs control`.
+
 ## Next
 Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026-11-21):
 1. ~~Fix: a plain shell pane offers Terminal | Chat and opens an empty chat~~ done: Kodr's SessionEnd hook marks session.json

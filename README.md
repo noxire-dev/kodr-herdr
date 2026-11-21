@@ -11,9 +11,11 @@ agent's work needs before you trust it:
 - **Checks the agent can't edit**: with `.kodr/checks.json` in the repo, Kodr runs your checks after each turn from the
   base commit's copy of the test files, so editing a test can't make it pass.
 - **Review**: a queue of turns to read, with their diffs and check results.
-- **Mission**: a board for the repo you're in. Today it shows a [Rinai](https://github.com/noxire-dev/gh-rinai) board:
-  start an agent on a card in its own worktree, have a read-only Claude review the branch, send the findings back
-  (review rounds), open the PR and squash-merge it, optionally all by itself. Agents' own task lists come next.
+- **Mission**: the repo you're in at a glance: its agents (what each is doing, tasks done), and a todo board your
+  agents keep themselves (they're told how when they start; you can add, move and delete too, or start a Claude on
+  one). Needs nothing but Node. With [Rinai](https://github.com/noxire-dev/gh-rinai) installed, the repo's issues show
+  below: start an agent on a card in its own worktree, have a read-only Claude review the branch, send the findings
+  back (review rounds), open the PR and squash-merge it, optionally all by itself.
 - **Preview**: the dev servers running in your terminals, one key to open them.
 - **Notifications** (Windows): a desktop toast when a Claude needs you or finishes while you're elsewhere, per space.
 

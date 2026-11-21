@@ -1,5 +1,7 @@
 // Mission control, in the kodr layout's side panel beside Files and Changes (the Mission button in the
-// tab bar, or Ctrl+Shift+G): the Rinai board (rinai.dev, over GitHub issues) of the shown space's
+// tab bar, or Ctrl+Shift+G). One stack for the shown space's repo, attention first: its agents (status, stage,
+// tasks done/total; click to go), Kodr's own todo board (feed/kodr-todo.mjs: agents add and move their todos,
+// you can too; no GitHub needed), then the Rinai issues when Rinai is installed. Below: the Rinai board (rinai.dev, over GitHub issues) of the shown space's
 // repository, grouped by column, each card with the Claude working on it. A filter and chips (All,
 // Cycle, Waiting on you, Mine) narrow it. A card opens in the panel: its agent (Go to) or Start
 // (claims it, makes its worktree, a branch rinai/<N>-... off the default branch, then a Claude in a
@@ -37,6 +39,14 @@ const reviewLine = (r) => !r ? "worktree" : r.state === "running" ? "reviewing" 
   : r.stale ? "review out of date" : r.fix ? `review: ${r.fix} to fix` : "reviewed clean";
 const LEVEL = { blocker: "blocked", major: "working", minor: "dim" };
 
+// An agent's name in a row: the title it set (minus its status glyph), else its tab's, else its program's.
+const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
+const agentName = (a) => clean(a.title) || (/^\d+$/.test(a.tab_name ?? "") ? null : a.tab_name) || a.program?.name || a.address;
+const TODO_ORDER = ["blocked", "ongoing", "in-review", "todo", "done"];
+const TODO_TITLE = { blocked: "Blocked", ongoing: "Ongoing", "in-review": "In review", todo: "Todo", done: "Done" };
+const TODO_COLOR = { blocked: "blocked", ongoing: "working", "in-review": "accent", done: "done" };
+const RANK = { blocked: 0, working: 1, done: 2 };
+
 // Same folder, whichever slashes and case Herdr and git each use.
 const norm = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const same = (a, b) => norm(a) === norm(b);
@@ -55,7 +65,7 @@ export default class KodrMission extends View {
     this.closed = new Set(["future", "done"]); // folded groups
     this.busy = null; // "start" | "move:<col>" while it runs
     this.note = null; // the last action's failure
-    this.query = InputState.new({ placeholder: "Filter cards" });
+    this.query = InputState.new({ placeholder: "Filter agents' todos and issues" });
     this.query.on("change", (_e, cx) => cx.notify());
     this.progress = {}; // terminal → {done, total, since}
     this.accepts = {}; // card number → the accept command's last run
@@ -63,19 +73,30 @@ export default class KodrMission extends View {
     this.pending = null; // a Start waiting on its worktree's setup: {card, wt}
     this.settingsOpen = false;
     this.setupInput = InputState.new({ placeholder: "npm ci" });
+    // Kodr's own todos: the repo's board, the open todo, the add box.
+    this.todos = null; // {key, name, cards}
+    this.todoSel = null;
+    this.adding = false;
+    this.rinaiError = null; // Rinai not installed / not a GitHub repo: Issues says so, the rest works
+    this.stages = {}; // terminal → {stage, done, total}
+    this.newTodo = InputState.new({ placeholder: "What needs doing?" });
+    this.newTodo.on("submit", (_e, cx) => this.addTodo(cx));
     this.acceptInput = InputState.new({ placeholder: "git pull && npm run deploy" });
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${home()}/.kodr-herdr/config.json`).catch(() => null)) ?? "null");
       this.tick(cx);
     });
     cx.timer.every(2000, (cx) => this.tick(cx));
-    // "kodr-mission.open-<N>" opens that card, "kodr-mission.board" goes back, "kodr-mission.settings" the repo settings.
+    // "kodr-mission.open-<N>" opens that Rinai card, "kodr-mission.board" goes back, "kodr-mission.settings" the repo settings.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand(), n = /^open-(\d+)$/.exec(c)?.[1];
         if (n) { this.wanted = Number(n); if (this.board) { this.open(this.wanted, cx); this.wanted = null; } }
         else if (c === "board") { this.wanted = null; this.open(null, cx); }
         else if (c === "settings") { this.open(null, cx); this.openSettings(cx); }
+        // "kodr-mission.todo-<N>" opens Kodr todo T<N>; "kodr-mission.add-todo" opens the add box.
+        else if (/^todo-\d+$/.test(c)) { this.open(null, cx); this.todoSel = Number(c.slice(5)); cx.notify(); }
+        else if (c === "add-todo") { this.open(null, cx); this.adding = true; this.closed.delete("s-todos"); cx.notify(); }
       }
     });
   }
@@ -90,7 +111,7 @@ export default class KodrMission extends View {
       // A card's worktree space shows the same board: keep the board and the open card until the
       // new folder's board turns out to be another repo's.
       this.folder = folder;
-      this.error = null; this.note = null;
+      this.error = null; this.note = null; this.todos = null; this.todoSel = null; this.stages = {}; this.todosAt = 0;
       if (folder) this.load(cx);
       else { this.board = null; this.selected = null; }
       cx.notify();
@@ -99,6 +120,110 @@ export default class KodrMission extends View {
       || Object.values(this.accepts).some((a) => a?.state === "running") || this.selected != null) this.loadWorktrees(cx);
     else cx.notify(); // agent status and "updated" stay current
     if (this.board && Date.now() - (this.progressAt ?? 0) > 10_000) this.loadProgress(cx);
+    if (folder && Date.now() - (this.todosAt ?? 0) > 3000) this.loadTodos(cx);
+    if (folder && Date.now() - (this.stagesAt ?? 0) > 6000) this.loadStages(cx);
+  }
+
+  // ---- Kodr's own todos and the repo's agents
+
+  async todoCli(...args) {
+    const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-todo.mjs`, "--cwd", this.folder, "--json", ...args]);
+    let out;
+    try { out = JSON.parse(r.stdout); } catch { throw new Error(r.stderr.trim() || "No answer from kodr-todo"); }
+    if (out.error) throw new Error(out.error);
+    return out;
+  }
+
+  loadTodos(cx) {
+    if (this.todosLoading) return;
+    this.todosLoading = true; this.todosAt = Date.now();
+    const folder = this.folder;
+    cx.spawn(async (cx) => {
+      try {
+        const b = await this.todoCli("board");
+        if (folder === this.folder && JSON.stringify(b) !== JSON.stringify(this.todos)) { this.todos = b; cx.notify(); }
+      } catch {}
+      this.todosLoading = false;
+    });
+  }
+
+  // The live agents working in this repo: its main checkout, its worktrees, or on one of its Rinai cards.
+  repoAgents() {
+    const key = norm(this.todos?.key ?? this.folder);
+    if (!key) return [];
+    const roots = [key, ...this.worktrees.map((w) => norm(w.path))];
+    const cwd = new Map(panes().map((p) => [p.pane, norm(p.cwd)]));
+    const labelled = new Set(terminals().filter((x) => this.board && x.labels?.[LABEL]?.startsWith(`${this.board.repo}#`)).map((x) => x.address));
+    return agents().filter((a) => labelled.has(a.address) || roots.some((r) => { const c = cwd.get(a.pane); return c && (c === r || c.startsWith(`${r}/`)); }));
+  }
+
+  loadStages(cx) {
+    this.stagesAt = Date.now();
+    const ts = this.repoAgents().map((a) => a.address).filter((a) => !a.includes("/"));
+    if (!ts.length) return;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-stages.mjs`, ...ts]);
+        this.stages = JSON.parse(r.stdout || "{}");
+        cx.notify();
+      } catch {}
+    });
+  }
+
+  todoAct(verb, card, args, cx) {
+    if (this.busy) return;
+    this.busy = `todo:${verb}`; this.note = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await this.todoCli(verb, String(card.id), ...args);
+        if (verb === "rm") this.todoSel = null;
+        this.todosAt = 0; this.loadTodos(cx);
+      } catch (e) { this.note = String(e?.message ?? e); }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  addTodo(cx) {
+    const title = this.newTodo.value().trim();
+    if (!title || this.busy) return;
+    this.busy = "todo:add";
+    cx.spawn(async (cx) => {
+      try { await this.todoCli("add", title); this.newTodo.set_value(""); this.adding = false; this.todosAt = 0; this.loadTodos(cx); this.note = null; }
+      catch (e) { this.note = String(e?.message ?? e); }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  // The agent on a todo: the one that started it, while its terminal is live and the todo isn't finished.
+  // Adding a todo doesn't tie it: agents plan work they never get to.
+  todoAgent(card) {
+    const a = card.owner && card.column !== "done" && agents().find((x) => x.address === card.owner);
+    return a ? { terminal: a.address, status: a.status, name: agentName(a) } : null;
+  }
+
+  // A Claude in the repo's folder, told to take this todo (it reads the details itself).
+  startTodo(card, cx) {
+    if (this.busy) return;
+    this.busy = "todo:launch"; this.note = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const cli = `node "${this.config.root}/feed/kodr-todo.mjs"`;
+        const task = `Take Kodr todo T${card.id}: ${card.title.replace(/["\`$]/g, "")}. Run ${cli} start ${card.id} now and ${cli} show ${card.id} for its details; note progress with ${cli} note ${card.id}, and ${cli} done ${card.id} when it's finished.`;
+        const space = this.space();
+        const r = await exec(this.config.herdrApp, ["do", "tab.new", JSON.stringify({ ...(space ? { space: space.id } : {}), folder: this.folder, argv: this.config.launch, task })]);
+        const made = JSON.parse(r.stdout || "{}");
+        if (!made.terminal) throw new Error(made.error || r.stderr.trim() || "The agent didn't open");
+        // Started from here, the todo is the new agent's: its terminal becomes the owner.
+        await this.todoCli("start", String(card.id), "--by", made.terminal).catch(() => {});
+        this.todosAt = 0; this.loadTodos(cx);
+      } catch (e) { this.note = `Didn't start: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      cx.notify();
+    });
   }
 
   // Each card Claude's task list (done/total) and session age, for rows and cards.
@@ -226,10 +351,12 @@ export default class KodrMission extends View {
         this.board = board; this.worktrees = wt.worktrees; this.accepts = wt.accepts ?? {}; this.repoSettings = wt.settings ?? null; this.error = null;
         // A card asked for by command before its board arrived opens now.
         if (this.wanted != null) { this.open(this.wanted, cx); this.wanted = null; }
+        this.rinaiError = null;
       } catch (e) {
         if (folder !== this.folder) return;
+        // No Rinai here (not installed, not a GitHub repo, signed out): Issues says why; agents and todos carry on.
         this.board = null; this.selected = null;
-        this.error = String(e?.message ?? e);
+        this.rinaiError = String(e?.message ?? e);
       }
       this.loading = false;
       this.at = Date.now();
@@ -238,7 +365,7 @@ export default class KodrMission extends View {
   }
 
   open(n, cx) {
-    this.selected = n;
+    this.selected = n; this.todoSel = null;
     this.note = null; this.done = null; this.settingsOpen = false;
     if (n !== null && !(this.briefs.get(n) && !this.briefs.get(n).error)) {
       const folder = this.folder;
@@ -548,11 +675,98 @@ export default class KodrMission extends View {
     return div().px(16).py(14).text_size(12.5).text_color(color).child(text);
   }
 
+  // A section of the stack: a folding header with a count and an optional action on the right.
+  section(t, key, title, count, open, action = null) {
+    return h_flex().id(`s-${key}`).h(30).mx(6).mt(6).px(8).gap(8).items_center().rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { this.closed.has(`s-${key}`) ? this.closed.delete(`s-${key}`) : this.closed.add(`s-${key}`); cx.notify(); })
+      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).text_color(t.dim))
+      .child(div().text_size(11.5).font_medium().text_color(t.muted).child(title))
+      .child(div().text_size(11).text_color(t.dim).child(count == null ? "" : String(count)))
+      .child(div().flex_1())
+      .when(Boolean(action), (el) => el.child(action));
+  }
+
+  dot(t, status) {
+    return status === "idle" ? div().size(8).rounded(4).border_1().border_color(t.muted) : div().size(8).rounded(4).bg(t[status] ?? t.dim);
+  }
+
+  agentRow(t, a) {
+    const st = this.stages[a.address];
+    const stage = st?.stage ?? (st?.total && st.done === st.total ? "All tasks done" : null);
+    const status = { working: "working", blocked: "needs you", done: "finished", idle: "idle" }[a.status] ?? "";
+    return h_flex().id(`a-${a.address}`).mx(6).px(8).py(6).gap(10).items_start().rounded(5).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click(() => run("agent.focus", { terminal: a.address }))
+      .child(div().pt(5).flex_none().child(this.dot(t, a.status)))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(h_flex().gap(6).items_center()
+          .child(div().min_w(0).truncate().text_size(13).text_color(t.foreground).child(agentName(a)))
+          .child(div().flex_none().text_size(11).text_color(a.status === "blocked" ? t.blocked : t.dim).child(status)))
+        .when(Boolean(stage), (el) => el.child(div().truncate().text_size(11.5).text_color(a.status === "working" ? t.muted : t.dim).child(stage))))
+      .when(Boolean(st?.total), (el) => el.child(div().pt(1).flex_none().text_size(11).text_color(t.dim).child(`${st.done}/${st.total}`)));
+  }
+
+  todoRow(t, c) {
+    const agent = this.todoAgent(c);
+    const color = TODO_COLOR[c.column];
+    const mark = agent ? this.dot(t, agent.status) : div().size(8).rounded(4).border_1().border_color(color ? t[color] : t.dim);
+    // Its latest word: the last note, else the first line of what it is.
+    const said = c.notes?.at(-1)?.text ?? c.body?.trim().split(/\r?\n/)[0] ?? "";
+    const second = [agent ? agent.name : null, said || null].filter(Boolean).join(" · ");
+    return h_flex().id(`td${c.id}`).mx(6).px(8).py(6).gap(10).items_start().rounded(5).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.todoSel = c.id; this.selected = null; this.note = null; cx.notify(); })
+      .child(div().pt(5).flex_none().child(mark))
+      .child(div().w(30).pt(1).flex_none().font_family("monospace").text_size(11.5).text_color(t.dim).child(`T${c.id}`))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().truncate().text_size(13).text_color(c.column === "done" ? t.muted : t.foreground).child(c.title))
+        .when(Boolean(second), (el) => el.child(div().truncate().text_size(11.5).text_color(c.column === "blocked" ? t.blocked : t.dim).child(second))))
+      .child(div().pt(1).flex_none().text_size(11).text_color(t.dim).child(ago(c.updated ?? c.at)));
+  }
+
+  // The stack, attention first: agents, then Kodr's todos, then the Rinai issues.
   boardView(t) {
-    if (!this.folder) return this.message(t, "Mission shows the Rinai board for the space you're in.");
-    if (this.error) return v_flex().px(16).py(14).gap(10).child(div().text_size(12.5).text_color(t.blocked).child(this.error))
-      .child(h_flex().child(this.button("m-retry", "Try again", t, "plain", (cx) => this.load(cx))));
-    if (!this.board) return this.message(t, "Reading the board…");
+    if (!this.folder) return this.message(t, "Mission shows the repo of the space you're in. Open a space in a folder.");
+    const q = this.query.value().trim().toLowerCase().replace(/^[#t]/, "");
+    const hit = (c) => !q || String(c.id) === q || c.title.toLowerCase().includes(q);
+    const ags = this.repoAgents().sort((x, y) => (RANK[x.status] ?? 3) - (RANK[y.status] ?? 3));
+    const cards = (this.todos?.cards ?? []).filter(hit);
+    const open = (k) => !this.closed.has(`s-${k}`) || Boolean(q);
+    const add = this.iconButton("m-add", "plus", t, (cx) => { this.adding = !this.adding; this.closed.delete("s-todos"); cx.notify(); });
+    const groups = TODO_ORDER.map((k) => ({ key: k, cards: cards.filter((c) => c.column === k).sort((a, b) => (b.updated ?? b.at) - (a.updated ?? a.at)) })).filter((g) => g.cards.length);
+    const openTodos = (this.todos?.cards ?? []).filter((c) => c.column !== "done").length;
+    const todoGroup = (g) => {
+      const shut = this.closed.has(`tg-${g.key}`) && !q;
+      return v_flex()
+        .child(h_flex().id(`tg-${g.key}`).h(24).mx(6).pl(28).pr(8).gap(8).items_center().rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { this.closed.has(`tg-${g.key}`) ? this.closed.delete(`tg-${g.key}`) : this.closed.add(`tg-${g.key}`); cx.notify(); })
+          .child(div().text_size(11).text_color(g.key !== "done" && TODO_COLOR[g.key] ? t[TODO_COLOR[g.key]] : t.dim).child(TODO_TITLE[g.key]))
+          .child(div().text_size(11).text_color(t.dim).child(String(g.cards.length)))
+          .when(shut, (el) => el.child(svg(icon("chevron-right")).size(11).text_color(t.dim))))
+        .when(!shut, (el) => el.children(g.cards.map((c) => this.todoRow(t, c))));
+    };
+    const quiet = (text, color = t.dim) => div().px(36).pb(6).text_size(12).text_color(color).child(text);
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().mx(12).mb(4).h(30).flex_none().px(8).gap(8).items_center().rounded(5).border_1().border_color(t.border).bg(t.background)
+        .child(svg(icon("search")).size(14).text_color(t.dim))
+        .child(Input.new(this.query).flex_1().h_full().text_size(12.5)))
+      .child(v_flex().id("m-list").flex_1().min_h(0).pb(8).overflow_y_scrollbar()
+        .child(this.section(t, "agents", "Agents", ags.length, open("agents")))
+        .when(open("agents"), (el) => el.children(ags.map((a) => this.agentRow(t, a)))
+          .when(!ags.length, (el) => el.child(quiet("No agents in this repo right now."))))
+        .child(this.section(t, "todos", "Todos", openTodos, open("todos"), add))
+        .when(open("todos"), (el) => el
+          .when(this.adding, (el) => el.child(h_flex().mx(14).my(4).h(30).px(8).gap(8).items_center().rounded(5).border_1().border_color(t.accent).bg(t.background)
+            .child(Input.new(this.newTodo).flex_1().h_full().text_size(12.5))
+            .child(this.button("m-add-go", this.busy === "todo:add" ? "Adding…" : "Add", t, "primary", (cx) => this.addTodo(cx), Boolean(this.busy)))))
+          .children(groups.map(todoGroup))
+          .when(!groups.length, (el) => el.child(quiet(q ? "No todos match." : this.todos ? "No todos yet. Agents add them as they plan work; + adds one yourself." : "Reading the todos…")))
+          .when(Boolean(this.note) && this.todoSel == null, (el) => el.child(quiet(this.note, t.blocked))))
+        .child(this.section(t, "issues", "Issues · Rinai", this.board ? Object.values(this.board.columns).flat().filter((c) => c.column !== "done").length : null, open("issues")))
+        .when(open("issues"), (el) => el.child(this.issuesView(t, quiet))));
+  }
+
+  issuesView(t, quiet) {
+    if (this.rinaiError) return quiet(`Not connected: ${this.rinaiError}`);
+    if (!this.board) return quiet("Reading the board…");
     const { lanes: groups, counts, total } = lanes(this.board, { filter: this.filter, query: this.query.value(), extra: true });
     const shown = ORDER.map((k) => groups.find((g) => g.key === k)).filter((g) => g.cards.length);
     const chips = h_flex().px(12).pb(8).gap(2).flex_wrap().children(FILTERS.map(([k, label]) => {
@@ -572,17 +786,53 @@ export default class KodrMission extends View {
           .child(div().text_size(11.5).text_color(t.dim).child(String(g.cards.length))))
         .when(open, (el) => el.children(g.cards.map((c) => this.row(c, t))));
     };
-    return v_flex().flex_1().min_h(0)
-      .child(h_flex().mx(12).mb(8).h(30).flex_none().px(8).gap(8).items_center().rounded(5).border_1().border_color(t.border).bg(t.background)
-        .child(svg(icon("search")).size(14).text_color(t.dim))
-        .child(Input.new(this.query).flex_1().h_full().text_size(12.5)))
+    return v_flex()
       .child(chips)
-      .when(Boolean(this.board.truncated), (el) => el.child(div().px(16).pb(6).text_size(11.5).text_color(t.working).child("The board was cut at GitHub's page limit; some cards are missing.")))
-      .child(v_flex().id("m-list").flex_1().min_h(0).pb(8).overflow_y_scrollbar()
-        .children(shown.map(group))
-        .when(!shown.length, (el) => el.child(this.message(t, total === 0 ? `No issues on ${this.board.repo}'s board yet.`
-          : this.query.value().trim() ? "No cards match." : this.filter === "waiting" ? "Nothing is waiting on you." : this.filter === "mine" ? "Nothing is assigned to you."
-          : this.filter === "cycle" ? "Nothing is in the cycle." : "Nothing open."))));
+      .when(Boolean(this.board.truncated), (el) => el.child(quiet("The board was cut at GitHub's page limit; some cards are missing.", t.working)))
+      .children(shown.map(group))
+      .when(!shown.length, (el) => el.child(quiet(total === 0 ? `No issues on ${this.board.repo}'s board yet.`
+        : this.query.value().trim() ? "No issues match." : this.filter === "waiting" ? "Nothing is waiting on you." : this.filter === "mine" ? "Nothing is assigned to you."
+        : this.filter === "cycle" ? "Nothing is in the cycle." : "Nothing open.")));
+  }
+
+  todoCardView(t, card) {
+    const agent = this.todoAgent(card);
+    const busy = Boolean(this.busy);
+    const nameOf = (term) => { const a = agents().find((x) => x.address === term); return a ? agentName(a) : `terminal ${term}`; };
+    return v_flex().id("m-todo").flex_1().min_h(0).overflow_y_scrollbar()
+      .child(v_flex().px(16).pt(4).pb(14).gap(8).border_b(1).border_color(t.border)
+        .child(div().text_size(15).font_medium().text_color(t.foreground).child(card.title))
+        .child(div().text_size(12).text_color(t.muted).child(`T${card.id} · ${TODO_TITLE[card.column]} · added by ${card.by ? nameOf(card.by) : "you"} ${ago(card.at)}`))
+        .when(Boolean(agent), (el) => el.child(h_flex().pt(4).gap(8).items_center()
+          .child(h_flex().flex_1().min_w(0).h(28).px(10).gap(8).items_center().rounded(4).border_1().border_color(t.border)
+            .child(this.dot(t, agent.status))
+            .child(div().min_w(0).truncate().text_size(12.5).text_color(agent.status === "blocked" ? t.blocked : t.foreground).child(`${agent.name} · ${STATUS[agent.status] ?? agent.status}`)))
+          .child(this.button("m-go", "Go to it", t, "primary", () => run("agent.focus", { terminal: agent.terminal })))))
+        .when(!agent && card.column !== "done", (el) => el.child(div().pt(4).child(
+          this.button("m-todo-start", this.busy === "todo:launch" ? "Starting…" : "Start a Claude on it", t, "primary", (cx) => this.startTodo(card, cx), busy)))
+          .child(div().text_size(11.5).text_color(t.dim).child("Opens a Claude in this repo's space, told to take this todo. It marks it Ongoing and reports back here.")))
+        .child(h_flex().pt(2).gap(2).flex_wrap().items_center()
+          .children(TODO_ORDER.map((k) => div().id(`tm-${k}`).px(7).h(24).flex().items_center().rounded(4).text_size(11.5)
+            .when(k === card.column, (el) => el.bg(t.selected).text_color(t.foreground))
+            .when(k !== card.column && !busy, (el) => el.cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.todoAct("move", card, [k], cx)))
+            .when(k !== card.column && busy, (el) => el.text_color(t.dim))
+            .child(TODO_TITLE[k])))
+          .child(div().flex_1())
+          .child(div().id("tm-rm").px(7).h(24).flex().items_center().rounded(4).text_size(11.5).text_color(t.dim)
+            // Two clicks: the first asks.
+            .when(this.confirmRm === card.id, (el) => el.text_color(t.blocked).bg(t.blocked + "1f"))
+            .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.blocked)).on_click((_e, cx) => {
+              if (this.confirmRm === card.id) { this.confirmRm = null; this.todoAct("rm", card, [], cx); } else { this.confirmRm = card.id; cx.notify(); }
+            }))
+            .child(this.busy === "todo:rm" ? "Deleting…" : this.confirmRm === card.id ? `Delete T${card.id}?` : "Delete")))
+        .when(Boolean(this.note), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.note))))
+      .child(v_flex().px(16).py(12).gap(10).text_size(12.5)
+        .when(Boolean(card.body?.trim()), (el) => el.child(TextView.markdown(`tb${card.id}`, card.body).selectable()))
+        .when(!card.body?.trim() && !card.notes?.length, (el) => el.child(div().text_color(t.dim).child("No details yet. The agent adds notes as it goes.")))
+        .when(Boolean(card.notes?.length), (el) => el.child(div().pt(4).text_size(11.5).font_medium().text_color(t.muted).child("Notes"))
+          .children([...card.notes].reverse().map((n, i) => v_flex().id(`tn${i}`).gap(2).pt(6).border_t(1).border_color(t.border)
+            .child(div().text_size(11).text_color(t.dim).child(`${n.by ? nameOf(n.by) : "you"} · ${ago(n.at)}`))
+            .child(div().text_size(12.5).text_color(n.text.startsWith("Blocked:") ? t.blocked : t.foreground).child(n.text))))));
   }
 
   cardView(t, card) {
@@ -641,23 +891,25 @@ export default class KodrMission extends View {
   render() {
     const t = theme();
     const card = this.selected !== null && Object.values(this.board?.columns ?? {}).flat().find((c) => c.number === this.selected);
-    const settings = this.settingsOpen && !card && Boolean(this.board);
-    const head = card || settings
+    const todo = !card && this.todoSel != null && this.todos?.cards.find((c) => c.id === this.todoSel);
+    const settings = this.settingsOpen && !card && !todo && Boolean(this.board);
+    const head = card || todo || settings
       ? h_flex().h(42).flex_none().px(8).gap(6).items_center()
         .child(h_flex().id("m-back").h(26).px(6).gap(4).items_center().rounded(4).cursor_pointer().text_size(12.5).text_color(t.muted)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.open(null, cx))
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => { this.confirmRm = null; this.open(null, cx); })
           .child(svg(icon("chevron-left")).size(14)).child("Board"))
         .child(div().flex_1())
         .when(Boolean(card), (el) => el.child(this.iconButton("m-web", "external", t, () => this.openOnWeb(card))))
       : h_flex().h(42).flex_none().pl(16).pr(8).gap(8).items_center()
         .child(div().flex_none().text_size(13).font_medium().text_color(t.foreground).child("Mission"))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.board?.repo ?? ""))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.board?.repo ?? this.todos?.name ?? ""))
         .when(Boolean(this.board), (el) => el.child(this.iconButton("m-gear", "settings", t, (cx) => this.openSettings(cx))))
         .child(this.iconButton("m-refresh", "refresh", t, (cx) => this.load(cx), this.loading || !this.folder));
     return v_flex().id("kodr-mission").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .child(head)
-      .child(card ? this.cardView(t, card) : settings ? this.settingsView(t) : this.boardView(t))
-      .when(!card && !settings && Boolean(this.folder), (el) => el.child(h_flex().h(26).flex_none().px(16).items_center().border_t(1).border_color(t.border)
-        .text_size(11).text_color(t.dim).child(this.loading ? "Refreshing…" : this.board ? `${Object.values(this.board.columns).flat().length} cards · updated ${ago(this.at)}` : "")));
+      .child(card ? this.cardView(t, card) : todo ? this.todoCardView(t, todo) : settings ? this.settingsView(t) : this.boardView(t))
+      .when(!card && !todo && !settings && Boolean(this.folder), (el) => el.child(h_flex().h(26).flex_none().px(16).items_center().border_t(1).border_color(t.border)
+        .text_size(11).text_color(t.dim).child(this.loading ? "Refreshing…" : [this.todos ? `${this.todos.cards.length} todos` : null,
+          this.board ? `${Object.values(this.board.columns).flat().length} issues · updated ${ago(this.at)}` : null].filter(Boolean).join(" · "))));
   }
 }

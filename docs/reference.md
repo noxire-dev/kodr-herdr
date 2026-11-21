@@ -32,7 +32,15 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 - Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).
-- Mission (the Mission button or `Ctrl+Shift+G`): the Rinai board of the space's repo. A card with a worktree has
+- Mission (the Mission button or `Ctrl+Shift+G`): one stack for the space's repo. **Agents**: the live Claudes in the
+  repo, its worktrees or on its Rinai cards, with status, stage and tasks done/total; a click goes to one.
+  **Todos**: Kodr's own board (`feed/kodr-todo.mjs`, `~/.kodr-herdr/boards/`, keyed by the main checkout so worktrees
+  share it; works in a folder that isn't a git repo). Kodr's SessionStart hook tells each Claude the commands: `add
+  "<title>" [--body]`, `start`, `note`, `block <id> "<why>"`, `done`, `list`, `show`, `edit`, `rm`. Grouped Blocked,
+  Ongoing, In review, Todo, Done; a row shows its latest note. `+` adds one; a todo opens with its agent (the one that
+  started it: Go to it), **Start a Claude on it** (a new tab in the space, told to take it), Move, Delete (asks once),
+  its details and notes. Commands: `kodr-mission.todo-<N>`, `kodr-mission.add-todo`. **Issues · Rinai**: below, when
+  `gh rinai` works there; otherwise one line saying why. A Rinai card with a worktree has
   **Review**: a read-only Claude (`claude -p`, Read/Grep/git diff only) reads the branch's diff against the default branch
   and the brief, and the card lists blockers, majors and minors with a fix each; **Send to its Claude** types the ones to
   fix into the card's agent. A new commit marks the review out of date. Review model: `reviewModel` in
@@ -73,4 +81,4 @@ Bypass is offered (the session starts with `--allow-dangerously-skip-permissions
 - `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
 - `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`, `mod/kodr-preview` (with `feed/kodr-ports.mjs`); `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node feed/kodr-stages.mjs --self-check`, `node feed/kodr-todo.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`.

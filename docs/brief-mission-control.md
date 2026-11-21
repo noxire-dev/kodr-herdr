@@ -36,7 +36,12 @@ blockers addressed to you, claims), with the controls to act on them without hun
 Agent-to-agent orchestration (spawn/assign from Mission), redrawing yap's tickets, editing tasks from Mission
 (tasks belong to the agent), anything web.
 
-## Decide first (UI checkpoint)
+## Status (2026-11-21, @tasks)
+Built: the stack (Agents → Todos → Issues · Rinai); Kodr's own todo board (`feed/kodr-todo.mjs`), agents told at
+SessionStart; Rinai optional (a dim line when it isn't there). Not yet: done-when 3 and 4 (yap asks with Reply, yap notes
+and claims in Mission; the data is ready: `feed/kodr-yap.mjs control`), the no-agents / no-todos / not-a-repo screenshots.
+
+## Decide first (UI checkpoint) — settled: the stack
 Layout: tabs inside Mission (Issues | Agents | Board) vs one attention-first stack (Needs you → Agents → Issues).
 Recommendation: the stack. Mission is opened to answer "what needs me", and tabs hide that. Make 2 quick variants
 with impeccable, screenshot both, let the user pick, then build.
