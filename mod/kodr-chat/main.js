@@ -7,6 +7,7 @@ import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputS
 import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, shared, theme, settings, window, nextCommand } from "herdr";
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 import { yapRow, yapStrip } from "./yap.js";
+import { splitBlocks, fenced } from "./blocks.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -54,6 +55,8 @@ export default class KodrChat extends View {
     this.pending = []; // sent, not in the transcript yet: { text, at }
     this.todosOpen = true;
     this.hover = null; // the reply row under the pointer (its Quote button)
+    this.copied = null; // the Copy button that just copied, for its "Copied" tick
+    this.typing = false; // the message box has the keyboard
     this.yap = null; // the YAP daemon's view of this repo (feed/kodr-yap.mjs peers), null while unknown or down
     this.yapOpen = false;
     this.answering = null; // { key, to, re, input, error }: answering a YAP message
@@ -65,6 +68,8 @@ export default class KodrChat extends View {
     this.mods = {};
     this.prevValue = "";
     this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
+    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${root()}/config.json`).catch(() => null)) ?? "null");
       this.tick(cx);
@@ -373,6 +378,22 @@ export default class KodrChat extends View {
     this.answer(id, { behavior: "deny", message: note || "Keep planning; don't start yet." }, cx);
   }
 
+  copy(key, text, cx) {
+    cx.write_to_clipboard(text);
+    this.copied = key;
+    cx.notify();
+    cx.timer.after(1500, (cx) => { if (this.copied === key) { this.copied = null; cx.notify(); } });
+  }
+
+  // A small "Copy" chip; "Copied" with a tick for a moment after a click.
+  copyChip(key, text, t, bg) {
+    const done = this.copied === key;
+    return div().id(key).px(6).h(20).flex().flex_none().gap(4).items_center().rounded(3).border_1().border_color(t.border)
+      .bg(bg).text_size(11.5).text_color(done ? t.foreground : t.muted).cursor_pointer()
+      .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.copy(key, text, cx))
+      .child(svg(icon(done ? "check" : "copy")).size(12)).child(done ? "Copied" : "Copy");
+  }
+
   // Quote a reply into the message box.
   quote(text, cx) {
     const q = text.trim().split("\n").slice(0, 6).map((l) => `> ${l}`).join("\n");
@@ -460,7 +481,7 @@ export default class KodrChat extends View {
     const canFork = !pending && Boolean(r.uuid) && i !== this.firstUser && this.forkOn();
     const over = canFork && this.hover === `u${i}`;
     return v_flex().id(`u${i}`).relative().mt(i ? 18 : 6).mb(10).px(12).py(9).gap(8).rounded(4).border_1()
-      .border_color(t.border).bg(t.chrome).text_color(t.foreground)
+      .border_color(t.border).bg(t.chrome).shadow_sm().text_color(t.foreground)
       .when(canFork, (el) => el.on_hover((h, cx) => { if (h) this.hover = `u${i}`; else if (this.hover === `u${i}`) this.hover = null; cx.notify(); }))
       .when(over, (el) => el.child(div().id(`fk${i}`).absolute().top(6).right(8).px(6).h(20).flex().gap(4).items_center()
         .rounded(3).border_1().border_color(t.border).bg(t.popover).text_size(11.5).text_color(t.muted).cursor_pointer()
@@ -473,15 +494,28 @@ export default class KodrChat extends View {
         .child(pending.queued ? "Queued. Claude reads it after its current step." : "Sending…")));
   }
 
+  // Prose as markdown; each fenced code block drawn on its own with a Copy button that's always there.
   reply(r, i, t) {
     const over = this.hover === i;
-    return div().id(`t${i}`).relative().py(4).text_color(t.foreground)
+    return v_flex().id(`t${i}`).relative().py(4).text_color(t.foreground)
       .on_hover((h, cx) => { if (h) this.hover = i; else if (this.hover === i) this.hover = null; cx.notify(); })
-      .child(TextView.markdown(`md${i}`, r.text).selectable())
-      .when(over, (el) => el.child(div().id(`qt${i}`).absolute().top(2).right(0).px(6).h(20).flex().gap(4).items_center()
-        .rounded(3).border_1().border_color(t.border).bg(t.chrome).text_size(11.5).text_color(t.muted).cursor_pointer()
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.quote(r.text, cx))
-        .child("Quote")));
+      .children(splitBlocks(r.text).map((b, k) => b.kind === "md"
+        ? TextView.markdown(`md${i}-${k}`, b.text).selectable()
+        : this.codeBlock(`cb${i}-${k}`, b, t)))
+      .when(over, (el) => el.child(h_flex().absolute().top(2).right(0).gap(4)
+        .child(this.copyChip(`cr${i}`, r.text, t, t.chrome))
+        .child(div().id(`qt${i}`).px(6).h(20).flex().items_center()
+          .rounded(3).border_1().border_color(t.border).bg(t.chrome).text_size(11.5).text_color(t.muted).cursor_pointer()
+          .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.quote(r.text, cx))
+          .child("Quote"))));
+  }
+
+  codeBlock(key, b, t) {
+    return div().id(key).relative().when(b.indent > 0, (el) => el.ml(22))
+      .child(TextView.markdown(`${key}m`, fenced(b)).selectable())
+      .child(h_flex().absolute().top(12).right(6).gap(8).items_center()
+        .when(Boolean(b.lang), (el) => el.child(div().text_size(11).text_color(t.dim).child(b.lang)))
+        .child(this.copyChip(key, b.code, t, t.background)));
   }
 
   // What a tool line says: the verb, and for a few tools a better object than the raw input.
@@ -504,13 +538,15 @@ export default class KodrChat extends View {
       .when(r.state === "error" && Boolean(r.output), (el) => el.child(div().px(10).py(8).border_t(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.blocked).child(r.output)));
     if (r.name === "ExitPlanMode" && r.detail?.plan) return card.child(div().px(14).py(10).child(TextView.markdown(`pl-${r.id}`, r.detail.plan).selectable()));
     if ((r.name === "Task" || r.name === "Agent") && r.detail?.prompt) card.child(div().px(10).py(8).bg(t.chrome).border_b(1).border_color(t.border).text_size(12).text_color(t.muted).child(r.detail.prompt));
-    else card.child(div().px(10).py(6).bg(t.chrome).border_b(1).border_color(t.border).font_family(mono).text_size(12).text_color(t.muted).child(r.summary));
+    else card.child(h_flex().px(10).py(6).gap(8).items_start().bg(t.chrome).border_b(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).font_family(mono).text_size(12).text_color(t.muted).child(r.summary))
+      .when(Boolean(r.summary), (el) => el.child(this.copyChip(`ct-${r.id}`, r.summary, t, t.background))));
     return card.child(div().px(10).py(8).font_family(mono).text_size(12).text_color(r.state === "error" ? t.blocked : t.muted)
       .child(r.output || (r.state === "running" ? "Running…" : "No output")));
   }
 
   permissionCard(r, t, mono) {
-    return v_flex().ml(26).my(6).rounded(4).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
+    return v_flex().ml(26).my(6).rounded(4).border_1().border_color(t.blocked).bg(t.chrome).shadow_sm().overflow_hidden()
       .child(h_flex().px(12).py(9).gap(8).items_center()
         .child(svg(icon("shield")).size(14).flex_none().text_color(t.blocked))
         .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`)))
@@ -539,7 +575,8 @@ export default class KodrChat extends View {
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(r.id, cx))
         .child(svg(icon(TOOL_ICON[r.name] ?? "tool")).size(14).flex_none().text_color(t.dim))
         .child(div().flex_none().text_color(t.muted).child(verb))
-        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.dim).child(object))
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.dim)
+          .child(/\n/.test(object ?? "") ? `${object.split("\n")[0].trimEnd()} …` : object))
         .when(Boolean(note), (el) => el.child(div().flex_none().text_size(11.5).text_color(note.declined ? t.blocked : t.dim).child(note.note)))
         .when(Boolean(state), (el) => el.child(div().flex_none().text_size(11.5).text_color(state[1]).child(state[0])))
         .when(!state && !note && r.state === "ok", (el) => el.child(svg(icon("check")).size(13).flex_none().text_color(t.dim)))
@@ -670,7 +707,7 @@ export default class KodrChat extends View {
       .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(4).border_1().border_color(t.border).bg(t.chrome)
         .text_size(12).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))
-      .child(v_flex().id("composer").rounded(4).border_1().border_color(t.border).bg(t.chrome)
+      .child(v_flex().id("composer").rounded(4).border_1().border_color(this.typing ? t.accent : t.border).bg(t.chrome).shadow_sm()
         // Pasted images, before sending: a thumbnail each (a chip while the copy is still being made).
         .when(this.images.length > 0, (el) => el.child(h_flex().px(10).pt(10).gap(8).items_end()
           .children(this.images.map((im, k) => im.path
@@ -714,8 +751,10 @@ export default class KodrChat extends View {
     if (!items.length) items.push(v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(12.5)
       .child(div().text_size(14).text_color(t.muted).child("Ask Claude anything"))
       .child("/ commands · $ skills · @ files · paste an image"));
-    if (status === "working") items.push(h_flex().id("working").h(26).gap(8).items_center().px(4).text_size(12.5).text_color(t.working)
-      .child(div().size(6).rounded(1).bg(t.working)).child("Working…"));
+    // Deft's block caret, blinking on the one-second tick.
+    if (status === "working") items.push(h_flex().id("working").h(26).gap(8).items_center().px(4)
+      .font_family(settings().font_family ?? "monospace").text_size(12).text_color(t.muted)
+      .child(div().w(7).h(14).bg(this.ticks % 2 ? t.working : t.background)).child("Working"));
     items.push(div().id("bottom").h(16));
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
     return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)

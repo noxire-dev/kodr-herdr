@@ -23,7 +23,7 @@ to install into a scratch herdr home instead). Run agents in a scratch git repo 
 bypass). `herdr-app shot x.png` captures the window; `herdr-app status` shows mod errors.
 
 ## Checks
-`node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, and `herdr-app check mod/<name>` for each mod.
+`node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node mod/kodr-chat/blocks.check.mjs`, and `herdr-app check mod/<name>` for each mod.
 
 ## Surfaces a change must hit
 Windows and macOS paths; the terminal and chat views of the same session; herdr's Agents list (a

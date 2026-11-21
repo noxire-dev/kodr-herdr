@@ -8,7 +8,7 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   (127.0.0.1:4170, token `~/.yap/token`): `peers` for the strip, `say` for Reply. Drawing in `mod/kodr-chat/yap.js`.
   Seen working on a real kumi session (scratch `t/tyap`); Send itself not exercised against a live peer.
 - `bin/install.mjs --global | --local` (`758529d`): moves Kodr's hooks into/out of `~/.claude/settings.json` (backup first).
-  NOT RUN: the agent was blocked from editing global Claude settings; the user runs it.
+  Run by the user (2026-11-21): the hooks are global now.
 
 - Fork from a message: hover a user message, "Fork from here" -> `feed/kodr-fork.mjs` copies the transcript up to it under a new id, `claude --resume` in a new tab, the message waits in that chat's box. Toggle in the Ctrl+Shift+M menu (`kodr.chat.fork`, command `kodr-chat.fork-toggle`).
 
@@ -36,6 +36,11 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   you're in it). A new folder makes Claude ask to trust it: the agent shows blocked until answered (deliberately not pre-trusted).
   Not exercised: Start's claim and Move against the real board (they write to GitHub). Worktree make/reuse/remove, Open, and
   space.new + label + task were run (scratch repo, and #246 locally with no claim).
+
+- Chat polish from Deft (zen-agent/DESIGN.md): Copy on code blocks (`mod/kodr-chat/blocks.js` splits a reply at its fences,
+  check `blocks.check.mjs`), Copy beside Quote, Copy on an open tool's command, a soft shadow on user message/composer/permission
+  card, composer border in the accent while typing, Deft's block caret on Working, multi-line commands cut to their first line.
+  Seen in screenshots; the Copy click itself (clipboard write) not exercised: no way to click from the agent.
 
 ## Next (approved 2026-11-21: "go ahead")
 Review before merge, Shepherdr's next piece. Run `kickoff` first: read how shepherdr (github.com/eliasstravik/shepherdr) does
