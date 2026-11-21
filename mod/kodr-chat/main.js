@@ -3,12 +3,13 @@
 // go to the terminal with hc, so the terminal and the chat are two views of one session.
 // Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputState } from "gpui-base";
+import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputState, Input } from "gpui-base";
 import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, shared, theme, settings, window, nextCommand } from "herdr";
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 import { yapRow, yapStrip } from "./yap.js";
 import { splitBlocks, fenced } from "./blocks.js";
 import { turns, summary } from "./turns.js";
+import { hits as findHits, findRe, markMarkdown, MARK } from "./find.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -68,6 +69,18 @@ export default class KodrChat extends View {
     this.yapOpen = false;
     this.answering = null; // { key, to, re, input, error }: answering a YAP message
     this.data = { commands: [], files: [] };
+    // Find (Ctrl+F): findQ is the query in use (typing settles for 150 ms: a redraw rebuilds every row), findList
+    // the rows holding it, oldest first, findAt the current one, seekRow the row to bring into view.
+    this.findOpen = false; this.findQ = ""; this.findList = []; this.findAt = -1; this.findKey = null; this.seekRow = null;
+    this.findBox = InputState.new({ placeholder: "Find in this chat" });
+    this.findKeys = cx.focus_handle();
+    this.rootKeys = cx.focus_handle();
+    this.findBox.on("change", (_e, cx) => {
+      const gen = (this.findGen = (this.findGen ?? 0) + 1);
+      cx.timer.after(150, (cx) => { if (gen === this.findGen) { this.findQ = this.findBox.value().trim(); cx.notify(); } });
+    });
+    // From the newest hit up: Enter goes to the older one, Shift+Enter the newer.
+    this.findBox.on("submit", (e, cx) => this.findStep(e?.shift ? 1 : -1, cx));
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Message Claude — / commands, $ skills, @ files" });
     this.input.set_auto_grow(2, 10);
@@ -91,6 +104,15 @@ export default class KodrChat extends View {
         // Draws every hover-only control at once, for screenshots (nobody hovers in one): herdr-app do kodr-chat.hovers
         else if (c === "hovers") { this.hovers = !this.hovers; cx.notify(); }
         else if (c === "notify-toggle") this.toggleNotify(cx);
+        // Ctrl+F's bar from a script, in the chat of one terminal only (never every open chat):
+        // kodr-chat.find:<terminal>:<query>, find-next:<terminal>, find-prev:<terminal>, find-close:<terminal>.
+        else if (/^find(-next|-prev|-close)?:/.test(c)) {
+          const [verb, term, ...q] = c.split(":");
+          if (term !== this.target) continue;
+          if (verb === "find") this.openFind(cx, q.join(":"));
+          else if (verb === "find-close") this.closeFind(cx);
+          else this.findStep(verb === "find-next" ? 1 : -1, cx);
+        }
         else if (c === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); }
         else if (c.startsWith("mode-") && modeOf(c.slice(5))) this.setMode(c.slice(5), cx);
       }
@@ -489,6 +511,88 @@ export default class KodrChat extends View {
     cx.notify();
   }
 
+  // ---- find in chat
+
+  openFind(cx, q = null) {
+    this.findOpen = true;
+    if (q != null) { this.findBox.set_value(q); this.findQ = q.trim(); }
+    else this.findQ = this.findBox.value().trim();
+    // What was searched last is kept, selected, so typing replaces it.
+    this.findBox.set_selected_range({ start: 0, end: this.findBox.value().length });
+    cx.timer.after(30, () => this.findBox.focus());
+    cx.notify();
+  }
+
+  closeFind(cx) {
+    this.findOpen = false; this.findQ = ""; this.findList = []; this.findAt = -1; this.findKey = null; this.seekRow = null;
+    this.input.focus();
+    this.jump(cx);
+  }
+
+  // -1: the older hit, 1: the newer (both wrap round). A query still settling is taken first.
+  findStep(dir, cx) {
+    const q = this.findBox.value().trim();
+    if (q !== this.findQ) { this.findQ = q; cx.notify(); return; }
+    const n = this.findList.length;
+    if (!n) return;
+    this.findAt = (this.findAt + dir + n) % n;
+    this.seekRow = this.findList[this.findAt];
+    cx.notify();
+  }
+
+  // The hits, searched again only when the query or the rows changed. A new query goes to the newest hit;
+  // new rows keep the current one. While a hit is shown the chat stops following new rows.
+  findSync(rows) {
+    if (!this.findOpen || !this.findQ) { this.findList = []; this.findAt = -1; this.findKey = null; return; }
+    const base = `${this.findQ}|${this.view?.session}|`, key = base + rows.length;
+    if (key === this.findKey) return;
+    const same = this.findKey?.startsWith(base), was = this.findList[this.findAt];
+    this.findKey = key;
+    this.findList = findHits(rows, this.findQ);
+    const k = same ? this.findList.indexOf(was) : -1;
+    this.findAt = k >= 0 ? k : this.findList.length - 1;
+    if (!same && this.findAt >= 0) this.seekRow = this.findList[this.findAt];
+    if (this.findList.length) this.follow = false;
+  }
+
+  // The mark colour for row i's hits (brighter on the current one), or null.
+  markIn(i) {
+    if (!this.findSet?.has(i)) return null;
+    return this.findList[this.findAt] === i ? MARK.current : MARK.hit;
+  }
+  marked(md, i) {
+    const c = this.markIn(i);
+    return c ? markMarkdown(md, this.findQ, c) : md;
+  }
+
+  findBar(t) {
+    const n = this.findList.length;
+    const count = !this.findQ ? "" : n ? `${this.findAt + 1} of ${n}` : "No matches";
+    const step = (id, glyph, dir) => div().id(id).flex_none().size(24).flex().items_center().justify_center().rounded(4)
+      .text_color(n ? t.muted : t.dim).when(n > 0, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .on_click((_e, cx) => this.findStep(dir, cx)).child(svg(icon(glyph)).size(13));
+    return h_flex().id("find-bar").track_focus(this.findKeys).h(40).flex_none().px(20).justify_center().border_b(1).border_color(t.border).bg(t.chrome)
+      // Keys pass through here on their way up from the find box.
+      .on_key_down((e, cx) => {
+        const k = e.keystroke;
+        if (k === "escape") this.closeFind(cx);
+        else if (k === "up") this.findStep(-1, cx);
+        else if (k === "down" || k === "shift-enter") this.findStep(1, cx);
+        else return;
+        cx.stop_propagation();
+      })
+      .child(h_flex().w_full().max_w(MAX_W).gap(8).items_center().text_size(12)
+        .child(svg(icon("search")).size(13).flex_none().text_color(t.dim))
+        .child(div().flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(4).border_1().border_color(this.findQ && !n ? t.blocked : t.border)
+          .bg(t.background).text_color(t.foreground).child(Input.new(this.findBox).w_full().text_size(12.5)))
+        .child(div().flex_none().min_w(64).text_color(n || !this.findQ ? t.muted : t.blocked).child(count))
+        .child(step("find-prev", "chevron-up", -1))
+        .child(step("find-next", "chevron-down", 1))
+        .child(div().id("find-close").flex_none().size(24).flex().items_center().justify_center().rounded(4).cursor_pointer()
+          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.closeFind(cx))
+          .child(svg(icon("x")).size(12))));
+  }
+
   // ---- drawing
 
   iconButton(id, name, t, onClick, active = false) {
@@ -536,7 +640,7 @@ export default class KodrChat extends View {
       .rounded(10).border_1().border_color(t.border).bg(t.surface).text_color(t.foreground)
       .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(3).border_1().border_color(t.border)))))
-      .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, r.text).selectable()))
+      .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, this.marked(r.text, i)).selectable()))
       .when(Boolean(pending), (el) => el.child(div().text_size(11.5).text_color(t.dim)
         .child(pending.queued ? "Queued. Claude reads it after its current step." : "Sending…"))));
   }
@@ -546,7 +650,7 @@ export default class KodrChat extends View {
   reply(r, i, t) {
     return v_flex().id(`t${i}`).py(4).text_color(t.foreground)
       .children(splitBlocks(r.text).map((b, k) => b.kind === "md"
-        ? TextView.markdown(`md${i}-${k}`, b.text).selectable()
+        ? TextView.markdown(`md${i}-${k}`, this.marked(b.text, i)).selectable()
         : this.codeBlock(`cb${i}-${k}`, b, t)));
   }
 
@@ -602,7 +706,8 @@ export default class KodrChat extends View {
 
   tool(r, t) {
     const asking = r.ask?.state === "pending";
-    const open = this.open.has(r.id);
+    const mark = this.markIn(r._i);
+    const open = this.open.has(r.id) || (mark === MARK.current && !findRe(this.findQ).test(r.summary ?? ""));
     const mono = settings().font_family ?? "monospace";
     const [verb, object] = this.label(r);
     const state = asking ? ["Needs you", t.blocked] : r.state === "running" ? ["Running", t.working]
@@ -612,7 +717,8 @@ export default class KodrChat extends View {
     const special = asking && (r.name === "AskUserQuestion" || r.name === "ExitPlanMode");
     return v_flex().id(`tool-${r.id}`)
       .child(h_flex().id(`tl-${r.id}`).h(26).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(12.5)
-        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(r.id, cx))
+        // A hit tints the line (the solid current colour hides its text); the current one gets an outline too.
+        .when(Boolean(mark), (el) => el.bg(MARK.hit)).when(mark === MARK.current, (el) => el.border_1().border_color(MARK.current)).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(r.id, cx))
         .child(svg(icon(TOOL_ICON[r.name] ?? "tool")).size(14).flex_none().text_color(t.dim))
         .child(div().flex_none().text_color(t.muted).child(verb))
         .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12).text_color(t.dim)
@@ -630,14 +736,14 @@ export default class KodrChat extends View {
   // Three or more finished tools in a row fold into one line; a tool still running or asking stays out.
   // Claude's thinking, as the terminal shows it: one muted line, the whole of it on a click.
   thought(r, t) {
-    const key = `th${r._i}`, open = this.open.has(key);
+    const key = `th${r._i}`, open = this.open.has(key) || this.findList[this.findAt] === r._i;
     return v_flex().id(key)
       .child(h_flex().id(`${key}h`).h(26).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(12.5)
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
         .child(svg(icon("sparkle")).size(14).flex_none().text_color(t.dim))
         .child(div().flex_1().min_w(0).truncate().italic().text_color(t.muted).child(open ? "Thinking" : r.text.replace(/\s+/g, " ")))
         .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
-      .when(open, (el) => el.child(div().ml(26).mb(6).text_size(12.5).text_color(t.muted).child(TextView.markdown(`${key}m`, r.text).selectable())));
+      .when(open, (el) => el.child(div().ml(26).mb(6).text_size(12.5).text_color(t.muted).child(TextView.markdown(`${key}m`, this.marked(r.text, r._i)).selectable())));
   }
 
   // Tool calls and the thinking between them. Three or more finished calls fold into one line; a call
@@ -649,7 +755,7 @@ export default class KodrChat extends View {
     if (k === -1 && tail) k = Math.max(0, group.map((r) => r.kind).lastIndexOf("thinking"));
     if (k > 0 && calls(group.slice(0, k)).length >= 3) return v_flex().child(this.tools(group.slice(0, k), t)).child(this.tools(group.slice(k), t, tail));
     const list = () => v_flex().children(group.map((r) => (r.kind === "thinking" ? this.thought(r, t) : this.tool(r, t))));
-    if (k !== -1 || calls(group).length < 3) return list();
+    if (k !== -1 || calls(group).length < 3 || group.some((r) => this.findSet?.has(r._i))) return list();
     const key = `g-${calls(group)[0].id}`, open = this.open.has(key);
     const failed = group.filter((r) => r.state === "error" && !r.ask?.declined).length;
     const edits = group.filter((r) => r.diff).length;
@@ -755,7 +861,7 @@ export default class KodrChat extends View {
   // One turn the way the terminal folds it: "Worked for 1m 32s · 6 tool calls ›", the answer, its files.
   // While Claude works: the same line, open on the live block; a permission or question card never hides in the fold.
   turnView(item, t, live) {
-    const key = `wk${item.at}`, open = this.open.has(key);
+    const key = `wk${item.at}`, open = this.open.has(key) || item.work.some((r) => r._i === this.findList[this.findAt]);
     // Folded while it works too: what Claude last said about what it's doing, then the live block.
     const said = live && !open ? item.work.filter((r) => r.kind === "text").at(-1) : null;
     const started = this.rowsCache?.[item.at - 1]?.kind === "user" ? Date.parse(this.rowsCache[item.at - 1].at ?? "") : NaN;
@@ -786,6 +892,9 @@ export default class KodrChat extends View {
     this.firstUser = rows.findIndex((r) => r.kind === "user");
     const items = turns(rows), working = this.status() === "working";
     const lastTurn = items.map((x) => x.kind).lastIndexOf("turn");
+    // Which drawn item holds each row, so find can bring a hit into view.
+    this.itemOfRow = new Map();
+    items.forEach((x, n) => { for (const i of x.kind === "turn" ? [...x.work.map((r) => r._i), x.answer?._i, x.end?._i] : [x.i]) if (i != null) this.itemOfRow.set(i, n); });
     const out = items.map((x, n) => {
       if (x.kind === "user") return [`u${x.i}`, this.user(x.row, x.i, t), false];
       if (x.kind === "aside") return [`a${x.i}`, x.row.kind === "yap" ? yapRow(this, x.row, x.i, t)
@@ -909,6 +1018,8 @@ export default class KodrChat extends View {
       return v_flex().id("kodr-chat").size_full().items_center().justify_center().bg(t.background).text_color(t.dim).text_size(12.5)
         .child(this.error ? `Couldn't read this session: ${this.error}` : this.target ? "Loading the conversation…" : "Open a Claude terminal started with Kodr to see its chat.");
     }
+    this.findSync(v.rows);
+    this.findSet = new Set(this.findList);
     const items = this.rows(v.rows, t);
     if (!items.length) items.push(["empty", v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(12.5)
       .child(div().text_size(14).text_color(t.muted).child("Ask Claude anything"))
@@ -917,9 +1028,18 @@ export default class KodrChat extends View {
     // Just sent, no turn yet: the live block on its own.
     if (status === "working" && !this.liveShown) items.push(["working", div().id("working").pt(6).child(this.liveBlock(t, null))]);
     items.push(["bottom", div().id("bottom").h(16)]);
+    if (this.seekRow != null && this.itemOfRow.has(this.seekRow)) { this.scroll.scroll_to_item(this.itemOfRow.get(this.seekRow)); this.seekRow = null; this.stick = false; }
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
     return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13).line_height("20px")
       .on_drop((e, cx) => this.drop(e.paths, cx))
+      // Ctrl+F from anywhere in the chat (the message box, the find box) opens find, or goes back to it.
+      .track_focus(this.rootKeys)
+      .on_key_down((e, cx) => {
+        if (!["ctrl-f", "cmd-f"].includes(e.keystroke)) return;
+        cx.stop_propagation();
+        this.openFind(cx);
+      })
+      .when(this.findOpen, (el) => el.child(this.findBar(t)))
       .child(v_flex().id("thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(20).items_center()
         .on_scroll_wheel((e, cx) => this.wheel(e, cx))
         .children(items.map(([key, el, fresh]) => div().id(`row-${key}`).w_full().max_w(MAX_W)
