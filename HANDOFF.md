@@ -71,8 +71,8 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   Seen: gate refusals, push to a bare origin, the non-GitHub error, "empty" on a branch with no commits, board row
   "reviewed clean". Run for real on noxire-dev/issues-scratch (the person's test repo): issue #42, Haiku review clean
   against its brief, `pr` opened PR #43 (Closes #42 + review summary), `merge` refused after a new local commit, then
-  squash-merged #43 and GitHub closed #42. Test branch deleted. NOT seen on screen: the merge box (the person was using
-  the window); check it next time Herdr is free.
+  squash-merged #43 and GitHub closed #42. Test branch deleted. The merge box's four states were shot later (#49 / PR #50,
+  5699a4c fixed its overflowing buttons and Start on a merged card).
 
 - Terminal and chat showed different sessions: a Claude a tool starts inside a Kodr terminal (`claude -p`, an agent's
   "scratch run on Haiku", our own reviewer before HC_TERMINAL_ID was dropped) inherits HC_TERMINAL_ID, and its SessionStart
@@ -115,8 +115,8 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   it spawns from home, and a worktree git already unregistered counts as removed. #45 planted off-by-one: round 1
   blocker, Send, Haiku fixed + committed, the Stop hook started round 2 by itself, clean; auto-merge off, so no PR.
   Card states shot: setup running/failed, rounds 1 / sent / 2, progress 3/5 tasks (fixture transcript: Haiku had no
-  TaskCreate), accept done/failed, settings on/off. Not seen: accept running (it took 1s), the merge box's "Kept" line
-  (the rule is in the self-check; a real keep needs a commit landing mid-merge), Start → setup → Claude in one click.
+  TaskCreate), accept done/failed, settings on/off. Not seen: accept running (it took 1s), Start → setup → Claude in one
+  click. The "Kept" line was seen (#49 merged with an untracked file in its worktree).
 
 - Agents list with stages (user's idea, 2026-11-21, d4c4635): `mod/kodr-agents` = herdr's `agents` mod copied, plus a
   second line per agent: in-progress task (activeForm) else `yap doing`, and done/total tasks. Feed `feed/kodr-stages.mjs`
@@ -145,7 +145,7 @@ Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026
 Then: Mission as the repo's control pane (yap board, agents' task lists, questions to @user with Reply), brief in
 `docs/brief-mission-control.md` from @kodr-chat-main; starts with the user picking stack vs tabs.
 Out of scope by AGENTS.md: assistant/tasks-from-chat, autopilot, automations, voice, web/phone app, secrets, artifacts.
-1. Screenshot the merge box states (Open PR, Push to PR, Squash and merge, Merged) on an issues-scratch card.
+Open work lives on Kodr's own todo board: `node feed/kodr-todo.mjs list` (Mission shows it).
 2. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
 Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
 Skipped on purpose: usage meter, Herdr Zoo.
