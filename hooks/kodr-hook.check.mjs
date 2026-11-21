@@ -6,7 +6,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { terminalDir } from "../lib/store.mjs";
+import os from "node:os";
+import { terminalDir, roundDue } from "../lib/store.mjs";
 
 const hook = path.join(path.dirname(fileURLToPath(import.meta.url)), "kodr-hook.mjs");
 const t = `hookcheck-${process.pid}`, dir = terminalDir(t);
@@ -18,6 +19,19 @@ try {
   session("real", "cli");
   session("nested", "sdk-cli");
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "session.json"), "utf8")).session, "real");
+  // Review rounds: due only in a linked worktree whose rounds file waits on this terminal.
+  const wt = fs.mkdtempSync(path.join(os.tmpdir(), "kodr-round-")), gd = path.join(wt, "gd");
+  fs.mkdirSync(gd);
+  fs.writeFileSync(path.join(wt, ".git"), `gitdir: ${gd}
+`);
+  assert.equal(roundDue(wt, "t9"), null); // nothing sent yet
+  fs.writeFileSync(path.join(gd, "kodr-rounds.json"), JSON.stringify({ terminal: "t9", n: 12, waiting: true }));
+  assert.deepEqual(roundDue(wt, "t9"), { wt, n: 12 });
+  assert.equal(roundDue(wt, "t8"), null); // another terminal's turn
+  fs.writeFileSync(path.join(gd, "kodr-rounds.json"), JSON.stringify({ terminal: "t9", n: 12, waiting: false }));
+  assert.equal(roundDue(wt, "t9"), null); // the round already started
+  assert.equal(roundDue(path.dirname(hook), "t9"), null); // not a worktree
+  fs.rmSync(wt, { recursive: true, force: true });
   console.log("hook: ok");
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

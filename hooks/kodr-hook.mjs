@@ -3,14 +3,15 @@
 //   session  (SessionStart)       maps the terminal to its session and transcript
 //   ask      (PermissionRequest)  puts the request on the chat card and waits for its answer;
 //                                 Claude's own prompt stays answerable in the terminal meanwhile
-//   stop     (Stop)               checkpoints the turn and starts the checks in the background
+//   stop     (Stop)               checkpoints the turn and starts the checks in the background; starts the next
+//                                 review round when the card's findings were sent to this Claude (lib/store roundDue)
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { checkpoint } from "../lib/checkpoint.mjs";
-import { terminalDir, readJson, writeJson, lastUuid } from "../lib/store.mjs";
+import { terminalDir, readJson, writeJson, lastUuid, roundDue } from "../lib/store.mjs";
 
 const event = process.argv[2];
 const t = process.env.HC_TERMINAL_ID;
@@ -86,6 +87,13 @@ async function ask() {
 
 function stop() {
   const s = readJson(path.join(dir, "session.json"), null);
+  const due = roundDue(input.cwd ?? s?.cwd ?? ".", t);
+  if (due) {
+    const mission = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "feed", "kodr-mission.mjs");
+    const env = { ...process.env };
+    delete env.HC_TERMINAL_ID;
+    spawn(process.execPath, [mission, "review", due.wt, String(due.n), "--auto"], { detached: true, stdio: "ignore", windowsHide: true, env }).unref();
+  }
   if (!s?.cwd) return;
   const file = path.join(dir, "turns.json");
   const turns = readJson(file, { turns: [] }).turns;

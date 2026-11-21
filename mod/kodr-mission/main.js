@@ -6,6 +6,10 @@
 // space for it told to read the brief with gh rinai brief N), its worktree (Open, Remove), Move, the
 // brief. An agent is tied to its card by a terminal label set at Start (rinai.issue = owner/repo#N);
 // Rinai itself only records the claim (assignee + Ongoing).
+// Per repo (the gear, ~/.kodr-herdr/repos.json): a setup command run in a new worktree before its Claude starts,
+// an accept command run in the main checkout after a card is Done, review rounds (after Send to its Claude, the
+// review runs again when its turn ends, up to the limit), and auto-merge (off by default). After a merge the
+// worktree and branch go unless they hold work the merge doesn't. Rows show the Claude's tasks done/total and time.
 // Data: feed/kodr-mission.mjs (gh rinai); grouping and the space's real folder: board.js.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
@@ -21,6 +25,8 @@ const FILTERS = [["all", "All"], ["cycle", "Cycle"], ["waiting", "Waiting on you
 const PRIORITY = { urgent: "blocked", high: "working" };
 const STATUS = { working: "Claude working", blocked: "Claude needs you", done: "Claude finished", idle: "Claude idle" };
 const REFRESH_MS = 60_000;
+const mins = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`; };
+const elapsed = (since) => { const m = Math.floor((Date.now() - since) / 60000); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`; };
 const ago = (at) => {
   const s = Math.max(0, (Date.now() - at) / 1000);
   return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
@@ -51,6 +57,13 @@ export default class KodrMission extends View {
     this.note = null; // the last action's failure
     this.query = InputState.new({ placeholder: "Filter cards" });
     this.query.on("change", (_e, cx) => cx.notify());
+    this.progress = {}; // terminal → {done, total, since}
+    this.accepts = {}; // card number → the accept command's last run
+    this.repoSettings = null; // {key, setup, accept, autoMerge, rounds}
+    this.pending = null; // a Start waiting on its worktree's setup: {card, wt}
+    this.settingsOpen = false;
+    this.setupInput = InputState.new({ placeholder: "npm ci" });
+    this.acceptInput = InputState.new({ placeholder: "git pull && npm run deploy" });
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${home()}/.kodr-herdr/config.json`).catch(() => null)) ?? "null");
       this.tick(cx);
@@ -81,8 +94,28 @@ export default class KodrMission extends View {
       else { this.board = null; this.selected = null; }
       cx.notify();
     } else if (folder && !this.loading && Date.now() - this.at > REFRESH_MS) this.load(cx);
-    else if (this.worktrees.some((w) => w.review?.state === "running") || (this.selected != null && this.worktreeFor(this.selected))) this.loadWorktrees(cx);
+    else if (this.pending || this.worktrees.some((w) => w.review?.state === "running" || w.setup?.state === "running" || w.rounds?.waiting)
+      || Object.values(this.accepts).some((a) => a?.state === "running") || (this.selected != null && this.worktreeFor(this.selected))) this.loadWorktrees(cx);
     else cx.notify(); // agent status and "updated" stay current
+    if (this.board && Date.now() - (this.progressAt ?? 0) > 10_000) this.loadProgress(cx);
+  }
+
+  // Each card Claude's task list (done/total) and session age, for rows and cards.
+  loadProgress(cx) {
+    this.progressAt = Date.now();
+    const ts = terminals().filter((x) => x.state === "live" && x.labels?.[LABEL]?.startsWith(`${this.board.repo}#`)).map((x) => x.address);
+    if (!ts.length) return;
+    cx.spawn(async (cx) => {
+      try { this.progress = await this.feed("progress", ...ts); } catch {}
+      cx.notify();
+    });
+  }
+
+  // "3/5 tasks · 12m": the agent's task list and how long it has run.
+  progressLine(agent) {
+    const p = agent && this.progress[agent.terminal];
+    if (!p) return null;
+    return [p.total ? `${p.done}/${p.total} tasks` : null, p.since ? elapsed(p.since) : null].filter(Boolean).join(" · ") || null;
   }
 
   // Only the checkouts and their reviews: cheap, so it runs every tick while a review is going or a card
@@ -92,8 +125,12 @@ export default class KodrMission extends View {
     if (this.wtLoading) return;
     this.wtLoading = true;
     cx.spawn(async (cx) => {
-      try { const wt = await this.feed("worktrees", folder); if (folder === this.folder) this.worktrees = wt.worktrees; } catch {}
+      try {
+        const wt = await this.feed("worktrees", folder);
+        if (folder === this.folder) { this.worktrees = wt.worktrees; this.accepts = wt.accepts ?? {}; this.repoSettings = wt.settings ?? this.repoSettings; }
+      } catch {}
       this.wtLoading = false;
+      this.resume(cx);
       cx.notify();
     });
   }
@@ -118,9 +155,16 @@ export default class KodrMission extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        wt.pr = await this.feed(...(verb === "merge" ? ["merge", wt.path] : ["pr", wt.path, String(card.number), card.title]));
+        const agent = this.agentFor(card.number);
+        wt.pr = await this.feed(...(verb === "merge" ? ["merge", wt.path, ...(agent ? [agent.terminal] : [])] : ["pr", wt.path, String(card.number), card.title]));
+        if (verb === "merge") {
+          const c = wt.pr.cleanup;
+          this.done = c?.removed ? `Merged PR #${wt.pr.number}. Removed the worktree and ${c.branch}.` : `Merged PR #${wt.pr.number}. Kept the worktree: ${c?.kept ?? "unknown"}.`;
+          if (c?.removed) this.worktrees = this.worktrees.filter((w) => w !== wt);
+          this.busy = null;
+          this.move(card, "done", cx); // the board sees the PR merged, the issue closed; accept runs
+        }
         this.loadWorktrees(cx);
-        if (verb === "merge") this.load(cx); // the board sees the PR merged and the issue closed
       } catch (e) { this.note = `${verb === "merge" ? "Didn't merge" : "Didn't open the PR"}: ${String(e?.message ?? e)}`; }
       this.busy = null;
       cx.notify();
@@ -136,11 +180,12 @@ export default class KodrMission extends View {
     const hint = (text) => div().text_size(11.5).text_color(t.dim).child(text);
     if (step === "merged") return box.child(head(`Merged PR #${pr.number} into ${pr.base ?? "the default branch"}`, t.done).when(Boolean(web), (el) => el.child(web))
         .when(card.column !== "done", (el) => el.child(this.button("m-done", this.busy === "move:done" ? "Moving…" : "Move to Done", t, "primary", (cx) => this.move(card, "done", cx), busy))))
-      .child(hint("The worktree can go now: Remove, above. The branch stays."));
+      .child(hint(pr.kept ? `Kept the worktree and branch: ${pr.kept}. Remove it above once that work is merged or dropped.` : "The worktree can go now: Remove, above."));
     if (step === "review") return box.child(head(pr ? `PR #${pr.number}` : "Merge", t.muted).when(Boolean(web), (el) => el.child(web)))
       .child(hint(pr ? "Merging waits for a clean review of the latest commit." : "Opens after a clean review of the latest commit: Kodr pushes the branch and opens a PR that closes the issue."));
     if (step === "empty") return box.child(head("Nothing to merge yet", t.muted)).child(hint("The branch has no commits beyond the default branch."));
-    if (step === "open") return box.child(head("Ready to merge").child(this.button("m-pr", this.busy === "pr" ? "Opening…" : "Open PR", t, "primary", (cx) => this.ship("pr", card, wt, cx), busy)))
+    const auto = this.repoSettings?.autoMerge;
+    if (step === "open") return box.child(head(auto ? "Ready to merge · auto-merge is on" : "Ready to merge").child(this.button("m-pr", this.busy === "pr" ? "Opening…" : "Open PR", t, "primary", (cx) => this.ship("pr", card, wt, cx), busy)))
       .child(hint(`Pushes ${wt.branch} and opens a PR into the default branch that closes #${card.number}.`));
     if (step === "push") return box.child(head(`PR #${pr.number} is behind this branch`).when(Boolean(web), (el) => el.child(web))
         .child(this.button("m-push", this.busy === "pr" ? "Pushing…" : "Push to PR", t, "primary", (cx) => this.ship("pr", card, wt, cx), busy)))
@@ -151,13 +196,10 @@ export default class KodrMission extends View {
   }
 
   // The findings to fix, typed into the card's own Claude.
+  // Arms review rounds: when its turn ends the review runs again on its own (feed: send).
   sendFindings(agent, wt, cx) {
-    const fix = wt.review.findings.filter((f) => f.level !== "minor");
-    const text = [`A review of this branch found ${fix.length} thing${fix.length === 1 ? "" : "s"} to fix before it merges:`,
-      ...fix.map((f, i) => `${i + 1}. [${f.level}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.what} Fix: ${f.fix}`),
-      "Fix them, commit, and say when it's ready for another review."].join("\n");
     cx.spawn(async (cx) => {
-      try { await hc(["send", agent.terminal, text]); this.note = null; }
+      try { await this.feed("send", wt.path, String(wt.n), agent.terminal); wt.rounds = { terminal: agent.terminal, waiting: true }; this.note = null; }
       catch (e) { this.note = `Didn't reach its Claude: ${String(e?.message ?? e)}`; }
       cx.notify();
     });
@@ -180,7 +222,7 @@ export default class KodrMission extends View {
         const [board, wt] = await Promise.all([this.feed("board", folder), this.feed("worktrees", folder).catch(() => ({ worktrees: [] }))]);
         if (folder !== this.folder) return;
         if (board.repo !== this.board?.repo) { this.selected = null; this.briefs.clear(); }
-        this.board = board; this.worktrees = wt.worktrees; this.error = null;
+        this.board = board; this.worktrees = wt.worktrees; this.accepts = wt.accepts ?? {}; this.repoSettings = wt.settings ?? null; this.error = null;
         // A card asked for by command before its board arrived opens now.
         if (this.wanted != null) { this.open(this.wanted, cx); this.wanted = null; }
       } catch (e) {
@@ -196,7 +238,7 @@ export default class KodrMission extends View {
 
   open(n, cx) {
     this.selected = n;
-    this.note = null;
+    this.note = null; this.done = null; this.settingsOpen = false;
     if (n !== null && !(this.briefs.get(n) && !this.briefs.get(n).error)) {
       const folder = this.folder;
       this.briefs.set(n, null);
@@ -236,22 +278,68 @@ export default class KodrMission extends View {
       try {
         await this.feed("claim", folder, String(card.number));
         const wt = await this.feed("worktree", folder, String(card.number), card.title);
-        // One line: Herdr hands the first message over a command line, where a whole brief's quotes and
-        // newlines don't survive. The agent reads the brief itself.
-        const task = `Work Rinai issue #${card.number}: run \`gh rinai brief ${card.number}\` and do what it says. You are in its own worktree on branch ${wt.branch}. First run \`yap doing "#${card.number} ${card.title.replace(/["`$]/g, "")}"\` if yap is installed.`;
-        const there = this.spaceAt(wt.path);
-        // Spaces stay unnamed so they follow the checkout and nest under the repo's (as Herdr's New worktree does).
-        const [cmd, args] = there ? ["tab.new", { space: there.id, folder: wt.path, argv: this.config.launch, task }]
-          : ["space.new", { folder: wt.path, argv: this.config.launch, task }];
-        const r = await exec(this.config.herdrApp, ["do", cmd, JSON.stringify(args)]);
-        const made = JSON.parse(r.stdout || "{}");
-        if (!made.terminal) throw new Error(made.error || r.stderr.trim() || "The agent didn't open");
-        await hc(["label", made.terminal, `${LABEL}=${repo}#${card.number}`]);
+        // A new worktree gets the repo's setup command first; its Claude starts when that finishes (resume).
+        if (wt.made && this.repoSettings?.setup) {
+          const r = await this.feed("setup", wt.path);
+          if (r.ok) { this.pending = { card, n: wt.n }; this.busy = null; this.loadWorktrees(cx); return; }
+        }
+        await this.launch(card, wt, repo);
         this.load(cx);
       } catch (e) { this.note = `Didn't start: ${String(e?.message ?? e)}`; }
       this.busy = null;
       cx.notify();
     });
+  }
+
+  // A Start waiting on setup: launch when it's done; when it failed the card offers Retry setup / Start anyway.
+  resume(cx) {
+    const p = this.pending, wt = p && this.worktreeFor(p.n);
+    if (!wt || wt.setup?.state === "running" || this.busy) return;
+    this.pending = null;
+    if (wt.setup?.state === "error") return;
+    this.busy = "start";
+    cx.spawn(async (cx) => {
+      try { await this.launch(p.card, wt, this.board.repo); this.load(cx); }
+      catch (e) { this.note = `Didn't start: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  retrySetup(card, wt, cx) {
+    if (this.busy) return;
+    this.busy = "setup"; this.note = null;
+    cx.spawn(async (cx) => {
+      try { await this.feed("setup", wt.path); wt.setup = { state: "running", at: Date.now() }; this.pending = { card, n: wt.n }; }
+      catch (e) { this.note = `Didn't run setup: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      this.loadWorktrees(cx);
+    });
+  }
+
+  startAnyway(card, wt, cx) {
+    if (this.busy) return;
+    this.busy = "start"; this.note = null;
+    cx.spawn(async (cx) => {
+      try { await this.launch(card, wt, this.board.repo); this.load(cx); }
+      catch (e) { this.note = `Didn't start: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  async launch(card, wt, repo) {
+    // One line: Herdr hands the first message over a command line, where a whole brief's quotes and
+    // newlines don't survive. The agent reads the brief itself.
+    const task = `Work Rinai issue #${card.number}: run \`gh rinai brief ${card.number}\` and do what it says. You are in its own worktree on branch ${wt.branch}. First run \`yap doing "#${card.number} ${card.title.replace(/["`$]/g, "")}"\` if yap is installed.`;
+    const there = this.spaceAt(wt.path);
+    // Spaces stay unnamed so they follow the checkout and nest under the repo's (as Herdr's New worktree does).
+    const [cmd, args] = there ? ["tab.new", { space: there.id, folder: wt.path, argv: this.config.launch, task }]
+      : ["space.new", { folder: wt.path, argv: this.config.launch, task }];
+    const r = await exec(this.config.herdrApp, ["do", cmd, JSON.stringify(args)]);
+    const made = JSON.parse(r.stdout || "{}");
+    if (!made.terminal) throw new Error(made.error || r.stderr.trim() || "The agent didn't open");
+    await hc(["label", made.terminal, `${LABEL}=${repo}#${card.number}`]);
   }
 
   openWorktree(wt) {
@@ -278,7 +366,11 @@ export default class KodrMission extends View {
     this.busy = `move:${col}`; this.note = null;
     cx.notify();
     cx.spawn(async (cx) => {
-      try { await this.feed("move", this.folder, String(card.number), col); card.column = col; this.load(cx); }
+      try {
+        await this.feed("move", this.folder, String(card.number), col); card.column = col;
+        if (col === "done" && this.repoSettings?.accept) { await this.feed("accept", this.folder, String(card.number)); this.accepts[card.number] = { state: "running", at: Date.now() }; }
+        this.load(cx);
+      }
       catch (e) { this.note = `Didn't move: ${String(e?.message ?? e)}`; }
       this.busy = null;
       cx.notify();
@@ -316,7 +408,7 @@ export default class KodrMission extends View {
   row(c, t) {
     const agent = this.agentFor(c.number);
     const pr = c.pulls?.find((p) => p.state === "open");
-    const second = agent ? STATUS[agent.status] : [c.assignees?.length ? c.assignees.map((a) => `@${a}`).join(" ") : null,
+    const second = agent ? [STATUS[agent.status], this.progressLine(agent)].filter(Boolean).join(" · ") : [c.assignees?.length ? c.assignees.map((a) => `@${a}`).join(" ") : null,
       pr ? `PR #${pr.number}${pr.checks === "failure" ? " failing" : ""}` : null, this.worktreeFor(c.number) ? reviewLine(this.worktreeFor(c.number).review) : null,
       this.board.cycle?.open?.includes(c.number) ? "cycle" : null].filter(Boolean).join(" · ");
     return h_flex().id(`m${c.number}`).mx(6).px(8).py(6).gap(10).items_start().rounded(5).cursor_pointer()
@@ -333,7 +425,11 @@ export default class KodrMission extends View {
   // Review before merge: start it, watch it run, read what it found. Merging stays yours.
   reviewView(t, wt, agent) {
     const r = wt.review, running = r?.state === "running";
-    const mins = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
+    const limit = r?.limit ?? this.repoSettings?.rounds ?? 3;
+    // Rounds show once findings went back to its Claude (or past the first).
+    const roundTag = r && (wt.rounds || (r.round ?? 1) > 1)
+      ? div().flex_none().text_size(11.5).text_color(t.dim).child(`Round ${r.round ?? 1} of ${limit}`) : null;
+    const waiting = wt.rounds?.waiting && !running;
     const again = this.button("m-review", this.busy === "review" ? "Starting…" : r ? "Review again" : "Review", t, r ? "plain" : "primary",
       (cx) => this.review(wt, cx), Boolean(this.busy) || running);
     const head = h_flex().gap(8).items_center();
@@ -342,7 +438,8 @@ export default class KodrMission extends View {
       .child(div().text_size(11.5).text_color(t.dim).child("A read-only Claude reads this branch's diff against the default branch and the brief, then lists what to fix. It never edits or merges."));
     if (running) return box.child(head
       .child(div().size(8).rounded(4).bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1200 }))
-      .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`Reviewing… ${mins(Date.now() - r.at)}`)))
+      .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`Reviewing… ${mins(Date.now() - r.at)}`))
+      .when(Boolean(roundTag), (el) => el.child(roundTag)))
       .child(div().text_size(11.5).text_color(t.dim).child("Usually a minute or two. You can leave this card; it keeps going."));
     if (r.state === "error") return box.child(head.child(div().flex_1().text_size(12.5).text_color(t.blocked).child("The review failed")).child(again))
       .child(div().text_size(11.5).text_color(t.muted).child(r.error));
@@ -350,8 +447,14 @@ export default class KodrMission extends View {
     const title = fix.length ? `${fix.length} to fix${minor ? ` · ${minor} minor` : ""}` : minor ? `Clean · ${minor} minor` : "Clean";
     return box
       .child(head.child(div().flex_1().text_size(12.5).font_medium().text_color(fix.length ? t.blocked : t.done).child(title))
-        .when(fix.length > 0 && Boolean(agent), (el) => el.child(this.button("m-send", "Send to its Claude", t, "primary", (cx) => this.sendFindings(agent, wt, cx))))
+        .when(Boolean(roundTag), (el) => el.child(roundTag))
+        .when(fix.length > 0 && Boolean(agent) && !waiting, (el) => el.child(this.button("m-send", "Send to its Claude", t, "primary", (cx) => this.sendFindings(agent, wt, cx))))
         .child(again))
+      .when(Boolean(waiting), (el) => el.child(h_flex().gap(8).items_center()
+        .child(div().size(6).rounded(3).bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1200 }))
+        .child(div().text_size(11.5).text_color(t.working).child(`Sent to its Claude. Round ${(r.round ?? 1) + 1} starts when its turn ends.`))))
+      .when(!waiting && fix.length > 0 && Boolean(wt.rounds) === false && (r.round ?? 1) >= limit, (el) => el.child(div().text_size(11.5).text_color(t.blocked)
+        .child(`Still ${fix.length} to fix after ${limit} rounds: the rounds stopped. Fix it with its Claude, then Review again.`)))
       .when(Boolean(r.summary), (el) => el.child(div().text_size(12).text_color(t.muted).child(r.summary)))
       .when(r.stale, (el) => el.child(div().text_size(11.5).text_color(t.working).child(`Reviewed ${r.head?.slice(0, 7)}; the branch has moved on since. Review again before merging.`)))
       .when(Boolean(r.dirty), (el) => el.child(div().text_size(11.5).text_color(t.dim).child("It had uncommitted changes; only commits are reviewed.")))
@@ -362,7 +465,78 @@ export default class KodrMission extends View {
           .child(div().flex_1().min_w(0).truncate().font_family("monospace").text_size(11.5).text_color(t.muted).child(`${f.file}${f.line ? `:${f.line}` : ""}`)))
         .child(div().text_size(12.5).text_color(t.foreground).child(f.what))
         .child(div().text_size(12).text_color(t.dim).child(`Fix: ${f.fix}`))))
-      .child(div().pt(2).text_size(11).text_color(t.dim).child(`${r.base ? `Against ${r.base} · ` : ""}${mins(r.ms ?? 0)}${r.cost ? ` · $${r.cost.toFixed(2)}` : ""}`));
+      .child(div().pt(2).text_size(11).text_color(t.dim).child(`${r.base ? `Against ${r.base} · ` : ""}${mins(r.ms ?? 0)}${r.cost ? ` · ${r.cost.toFixed(2)}` : ""}`));
+  }
+
+  // A repo command's run (setup in the worktree, accept after Done): running, done, or failed with its output.
+  jobView(t, id, job, label, actions) {
+    if (!job) return null;
+    const box = v_flex().mt(4).gap(6).px(12).py(10).rounded(4).border_1().border_color(job.state === "error" ? t.blocked : t.border);
+    const head = h_flex().gap(8).items_center();
+    if (job.state === "running") return box.child(head
+      .child(div().size(8).rounded(4).bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1200 }))
+      .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`${label} running… ${mins(Date.now() - job.at)}`)))
+      .child(div().text_size(11.5).text_color(t.dim).font_family("monospace").child(job.command ?? ""));
+    const failed = job.state === "error";
+    return box.child(head.child(div().flex_1().text_size(12.5).font_medium().text_color(failed ? t.blocked : t.done)
+        .child(failed ? `${label} failed${job.code != null && job.code >= 0 ? ` (exit ${job.code})` : ""}` : `${label} done · ${mins(job.ms ?? 0)}`))
+        .children(failed ? actions : []))
+      .child(div().text_size(11.5).text_color(t.dim).font_family("monospace").child(job.command ?? ""))
+      .when(failed && Boolean(job.error), (el) => el.child(div().text_size(11.5).text_color(t.muted).child(job.error)))
+      .when(failed && Boolean(job.out?.trim()), (el) => el.child(div().id(`${id}-out`).max_h(160).overflow_y_scrollbar().px(8).py(6).rounded(3).bg(t.chrome)
+        .font_family("monospace").text_size(11).text_color(t.muted).child(job.out.trim().split("\n").slice(-12).join("\n"))));
+  }
+
+  // The repo's own settings (~/.kodr-herdr/repos.json via the feed), behind the gear.
+  settingsView(t) {
+    const st = this.repoSettings ?? { setup: "", accept: "", autoMerge: false, rounds: 3 };
+    const save = (patch, cx) => {
+      this.busy = "settings";
+      cx.spawn(async (cx) => {
+        try { this.repoSettings = await this.feed("settings", this.folder, JSON.stringify(patch)); this.note = null; this.saved = Date.now(); }
+        catch (e) { this.note = `Didn't save: ${String(e?.message ?? e)}`; }
+        this.busy = null;
+        cx.notify();
+      });
+    };
+    const field = (label, hint, input) => v_flex().gap(4)
+      .child(div().text_size(12.5).text_color(t.foreground).child(label))
+      .child(h_flex().h(30).px(8).items_center().rounded(4).border_1().border_color(t.border).bg(t.background)
+        .child(Input.new(input).flex_1().h_full().font_family("monospace").text_size(12)))
+      .child(div().text_size(11.5).text_color(t.dim).child(hint));
+    const toggle = (id, on, onClick) => div().id(id).w(30).h(17).flex_none().rounded(9).p(2).cursor_pointer().bg(on ? t.accent : t.selected)
+      .on_click((_e, cx) => onClick(cx)).child(div().size(13).rounded(7).bg(t.background).when(on, (el) => el.ml(13)));
+    return v_flex().id("m-settings").flex_1().min_h(0).overflow_y_scrollbar().px(16).pt(4).pb(14).gap(14)
+      .child(div().text_size(15).font_medium().text_color(t.foreground).child("Repo settings"))
+      .child(div().text_size(12).text_color(t.muted).child(`${st.key ?? this.board?.repo ?? ""} · this machine only`))
+      .child(field("Setup command", "Runs in a new worktree before its Claude starts. Empty: none.", this.setupInput))
+      .child(field("Accept command", "Runs in this checkout after a card moves to Done. Empty: none.", this.acceptInput))
+      .child(h_flex().gap(10).items_start()
+        .child(v_flex().flex_1().gap(2).child(div().text_size(12.5).text_color(t.foreground).child("Review rounds"))
+          .child(div().text_size(11.5).text_color(t.dim).child("After Send to its Claude, the review runs again when its turn ends, up to this many rounds.")))
+        .child(h_flex().gap(4).items_center()
+          .child(this.button("m-r-less", "−", t, "plain", (cx) => save({ rounds: st.rounds - 1 }, cx), Boolean(this.busy) || st.rounds <= 1))
+          .child(div().w(22).text_size(12.5).text_color(t.foreground).text_center().child(String(st.rounds)))
+          .child(this.button("m-r-more", "+", t, "plain", (cx) => save({ rounds: st.rounds + 1 }, cx), Boolean(this.busy) || st.rounds >= 10))))
+      .child(h_flex().gap(10).items_start()
+        .child(v_flex().flex_1().gap(2).child(div().text_size(12.5).text_color(t.foreground).child("Auto-merge"))
+          .child(div().text_size(11.5).text_color(st.autoMerge ? t.working : t.dim).child(st.autoMerge
+            ? "On: a clean review of the latest commit opens the PR and squash-merges it, then moves the card to Done."
+            : "Off: you open and merge each PR yourself.")))
+        .child(toggle("m-auto", st.autoMerge, (cx) => save({ autoMerge: !st.autoMerge }, cx))))
+      .child(h_flex().gap(8).items_center()
+        .child(this.button("m-save", this.busy === "settings" ? "Saving…" : "Save commands", t, "primary",
+          (cx) => save({ setup: this.setupInput.value().trim(), accept: this.acceptInput.value().trim() }, cx), Boolean(this.busy)))
+        .when(Boolean(this.saved) && Date.now() - this.saved < 4000, (el) => el.child(div().text_size(11.5).text_color(t.done).child("Saved"))))
+      .when(Boolean(this.note), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.note)));
+  }
+
+  openSettings(cx) {
+    const st = this.repoSettings ?? {};
+    this.setupInput.set_value(st.setup ?? "");
+    this.acceptInput.set_value(st.accept ?? "");
+    this.settingsOpen = true; this.note = null;
+    cx.notify();
   }
 
   message(t, text, color = t.dim) {
@@ -421,9 +595,20 @@ export default class KodrMission extends View {
         .when(Boolean(agent), (el) => el.child(h_flex().pt(4).gap(8).items_center()
           .child(h_flex().flex_1().h(28).px(10).gap(8).items_center().rounded(4).border_1().border_color(t.border)
             .child(this.mark(t, card, agent)).child(div().text_size(12.5).text_color(agent.status === "blocked" ? t.blocked : t.foreground).child(STATUS[agent.status])))
+          .when(Boolean(this.progressLine(agent)), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(this.progressLine(agent))))
           .child(this.button("m-go", "Go to it", t, "primary", () => run("agent.focus", { terminal: agent.terminal })))))
-        .when(!agent && card.column !== "done", (el) => el.child(div().pt(4).child(
+        .when(!agent && card.column !== "done" && !(this.pending?.n === card.number), (el) => el.child(div().pt(4).child(
           this.button("m-start", this.busy === "start" ? "Starting…" : wt ? "Start a Claude in its worktree" : "Start a Claude in a new worktree", t, "primary", (cx) => this.start(card, cx), Boolean(this.busy)))))
+        .when(Boolean(wt?.setup) && !agent, (el) => el.child(this.jobView(t, "m-setup", wt.setup, "Setup", [
+          this.button("m-setup-retry", this.busy === "setup" ? "Running…" : "Retry setup", t, "plain", (cx) => this.retrySetup(card, wt, cx), Boolean(this.busy)),
+          this.button("m-setup-skip", "Start anyway", t, "primary", (cx) => this.startAnyway(card, wt, cx), Boolean(this.busy))]))
+          .when(wt.setup.state === "running", (el) => el.child(div().text_size(11.5).text_color(t.dim).child("Its Claude starts when setup finishes. You can leave this card."))))
+        .when(Boolean(this.done), (el) => el.child(div().text_size(12).text_color(t.done).child(this.done)))
+        .when(Boolean(this.accepts[card.number]), (el) => el.child(this.jobView(t, "m-accept", this.accepts[card.number], "Accept", [
+          this.button("m-accept-retry", "Run again", t, "plain", (cx) => cx.spawn(async (cx) => {
+            try { await this.feed("accept", this.folder, String(card.number)); this.accepts[card.number] = { state: "running", at: Date.now(), command: this.repoSettings?.accept }; } catch (e) { this.note = String(e?.message ?? e); }
+            cx.notify();
+          }), Boolean(this.busy))])))
         .when(!agent && !wt && card.column !== "done", (el) => el.child(div().text_size(11.5).text_color(t.dim)
           .child("Claims the card. Claude asks once whether to trust the new folder; answer it in its tab.")))
         .when(Boolean(wt), (el) => el.child(h_flex().gap(6).items_center()
@@ -451,21 +636,23 @@ export default class KodrMission extends View {
   render() {
     const t = theme();
     const card = this.selected !== null && Object.values(this.board?.columns ?? {}).flat().find((c) => c.number === this.selected);
-    const head = card
+    const settings = this.settingsOpen && !card && Boolean(this.board);
+    const head = card || settings
       ? h_flex().h(42).flex_none().px(8).gap(6).items_center()
         .child(h_flex().id("m-back").h(26).px(6).gap(4).items_center().rounded(4).cursor_pointer().text_size(12.5).text_color(t.muted)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.open(null, cx))
           .child(svg(icon("chevron-left")).size(14)).child("Board"))
         .child(div().flex_1())
-        .child(this.iconButton("m-web", "external", t, () => this.openOnWeb(card)))
+        .when(Boolean(card), (el) => el.child(this.iconButton("m-web", "external", t, () => this.openOnWeb(card))))
       : h_flex().h(42).flex_none().pl(16).pr(8).gap(8).items_center()
         .child(div().flex_none().text_size(13).font_medium().text_color(t.foreground).child("Mission"))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.board?.repo ?? ""))
+        .when(Boolean(this.board), (el) => el.child(this.iconButton("m-gear", "settings", t, (cx) => this.openSettings(cx))))
         .child(this.iconButton("m-refresh", "refresh", t, (cx) => this.load(cx), this.loading || !this.folder));
     return v_flex().id("kodr-mission").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .child(head)
-      .child(card ? this.cardView(t, card) : this.boardView(t))
-      .when(!card && Boolean(this.folder), (el) => el.child(h_flex().h(26).flex_none().px(16).items_center().border_t(1).border_color(t.border)
+      .child(card ? this.cardView(t, card) : settings ? this.settingsView(t) : this.boardView(t))
+      .when(!card && !settings && Boolean(this.folder), (el) => el.child(h_flex().h(26).flex_none().px(16).items_center().border_t(1).border_color(t.border)
         .text_size(11).text_color(t.dim).child(this.loading ? "Refreshing…" : this.board ? `${Object.values(this.board.columns).flat().length} cards · updated ${ago(this.at)}` : "")));
   }
 }
