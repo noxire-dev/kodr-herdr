@@ -37,8 +37,15 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   Not exercised: Start's claim and Move against the real board (they write to GitHub). Worktree make/reuse/remove, Open, and
   space.new + label + task were run (scratch repo, and #246 locally with no claim).
 
-## Next
-Nothing approved beyond this. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
+## Next (approved 2026-11-21: "go ahead")
+Review before merge, Shepherdr's next piece. Run `kickoff` first: read how shepherdr (github.com/eliasstravik/shepherdr) does
+review, then write the brief. Starting shape:
+- A card with a worktree gets "Review": a fresh Claude in that worktree, told to review `git diff origin/<default>...HEAD`
+  and report findings (YAP `say`, or a file the card reads). It never merges.
+- The card shows the review's state (running / findings / clean) and the findings themselves.
+- Merge stays the user's click, and only after a review. Moving the card to Done is a separate, explicit step.
+Done when: Review on a scratch worktree with a planted bug shows that bug on the card; a clean diff shows clean; Haiku for tests.
+Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
 Skipped on purpose: usage meter, Herdr Zoo.
 
 ## Files that matter
