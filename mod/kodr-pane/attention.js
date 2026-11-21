@@ -15,3 +15,12 @@ export function attention(seen, agents) {
   for (const k of [...seen.keys()]) if (!live.has(k)) seen.delete(k);
   return out;
 }
+
+// Notifications per space (the chat's Ctrl+Shift+M menu): "all" (needs you and done), "needs" (only
+// blocked: a permission or a question), "off". levels maps space id -> level; a space not in it is "all".
+export const LEVELS = [["all", "All"], ["needs", "Needs me"], ["off", "Off"]];
+export const levelOf = (levels, space) => (LEVELS.some(([k]) => k === levels?.[space]) ? levels[space] : "all");
+export const allowed = (news, levels) => news.filter(({ agent, kind }) => {
+  const l = levelOf(levels, agent.space);
+  return l === "all" || (l === "needs" && kind === "blocked");
+});

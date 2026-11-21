@@ -6,7 +6,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, agents, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared, shared } from "herdr";
-import { attention } from "./attention.js";
+import { attention, allowed } from "./attention.js";
 
 const CHAT = "kodr-chat";
 const LABEL = "kodr.chat";
@@ -77,11 +77,12 @@ export default class KodrPane extends View {
 
   // A Windows notification when an agent needs the person or finished unseen. Herdr's own toast skips
   // the focused tab even when its window is behind another app; kodr-notify.ps1 skips it only when
-  // Herdr is the window in front. Off with "Desktop notifications" in the chat's Ctrl+Shift+M menu.
+  // Herdr is the window in front. Off with "Desktop notifications" in the chat's Ctrl+Shift+M menu; per space
+  // (All / Needs me / Off) in the same menu, kept in shared "kodr.notify.spaces" {space id: level}.
   watch() {
     if (Date.now() - lastWatch < 800) return; // every header copy ticks; one of them acts
     lastWatch = Date.now();
-    const news = attention(seen, agents());
+    const news = allowed(attention(seen, agents()), shared("kodr.notify.spaces") ?? {});
     const c = this.config;
     if (!news.length || !(shared("kodr.notify.desktop") ?? true) || !c?.herdrApp?.toLowerCase().endsWith(".exe")) return;
     for (const { agent: a, kind } of news) {

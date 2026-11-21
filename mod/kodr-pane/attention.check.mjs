@@ -1,6 +1,6 @@
 // node mod/kodr-pane/attention.check.mjs
 import assert from "node:assert/strict";
-import { attention } from "./attention.js";
+import { attention, allowed, levelOf } from "./attention.js";
 const seen = new Map();
 const a = (address, status) => ({ address, status });
 assert.deepEqual(attention(seen, [a("t1", "blocked"), a("t2", "working")]), []); // first sight: quiet
@@ -9,4 +9,13 @@ assert.deepEqual(attention(seen, [a("t1", "working"), a("t2", "idle")]), []);
 assert.deepEqual(attention(seen, [a("t1", "blocked"), a("t2", "done")]).map((x) => x.kind), ["blocked"]); // idle -> done isn't new work
 assert.deepEqual(attention(seen, [a("t2", "done")]), []);
 assert.equal(seen.has("t1"), false); // gone agents are forgotten
+// Per space: All lets both through, Needs me only blocked, Off nothing; an unknown space is All.
+const news = [{ agent: { space: "s1" }, kind: "blocked" }, { agent: { space: "s1" }, kind: "done" }];
+const kinds = (levels) => allowed(news, levels).map((x) => x.kind);
+assert.deepEqual(kinds({ s1: "all" }), ["blocked", "done"]);
+assert.deepEqual(kinds({ s1: "needs" }), ["blocked"]);
+assert.deepEqual(kinds({ s1: "off" }), []);
+assert.deepEqual(kinds({ s2: "off" }), ["blocked", "done"]);
+assert.deepEqual(kinds(undefined), ["blocked", "done"]);
+assert.equal(levelOf({ s1: "bogus" }, "s1"), "all");
 console.log("attention: ok");
