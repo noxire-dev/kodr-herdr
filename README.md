@@ -33,7 +33,8 @@ Windows-only. Bug reports with `herdr-app status` output are welcome.
 - Node 18 or newer (tested on 24).
 - Optional:
   - `gh` with [gh-rinai](https://github.com/noxire-dev/gh-rinai) for Mission's board, PRs and merges;
-  - [yap](https://github.com/noxire-dev/yap), so the chat shows messages between sessions;
+  - [yap](https://github.com/noxire-dev/yap), so the chat shows messages between sessions, and the chat's Claude can hand a
+    goal to yap's crew (agents per ticket, review, merge), shown as a live card with the crew's report;
   - Deft, the browser extension the agent drives (not published yet). Without it, Preview opens your default browser.
 
 ## Install
@@ -101,7 +102,7 @@ must cover. The self-checks:
 
 ```sh
 node lib/checkpoint.mjs && node lib/verify.mjs && node lib/tasks.mjs && node feed/kodr-feed.mjs --self-check \
-  && node feed/kodr-mission.mjs --self-check && node feed/kodr-ports.mjs --self-check && node feed/kodr-yap.mjs --self-check \
+  && node feed/kodr-mission.mjs --self-check && node feed/kodr-ports.mjs --self-check && node feed/kodr-yap.mjs --self-check && node feed/kodr-crew.mjs --self-check \
   && node hooks/kodr-hook.check.mjs && node mod/kodr-chat/blocks.check.mjs && node mod/kodr-chat/turns.check.mjs \
   && node mod/kodr-mission/board.check.mjs && node mod/kodr-pane/attention.check.mjs
 ```

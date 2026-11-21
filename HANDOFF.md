@@ -135,6 +135,14 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   question, the answer reached the asker) and Board · yap (notes with Take down asking once, claims; "yap isn't
   running" when down). Done todos fold by default. Not seen on screen: yap down, no agents, empty todos.
 
+- The crew in the chat (ca26371, brief docs/brief-crew.md): when the chat's Claude runs `yap goal`, the goal is a live card
+  after that turn (feed/kodr-crew.mjs reads yap's /api/state; mod/kodr-chat/crew.js draws it). Agents hear about the
+  crew at SessionStart when yap is installed. Fixture states shot: planning, drafts, running, needs you, done, failed,
+  yap down (tcrewa/b/c, crew-state.json stands in for the daemon). Real run: a Haiku Kodr Claude in the issues-scratch
+  clone handed "docs/crew.md" to the crew; goal 6 planned, t10 worked, reviewed, merged in round 1 (26343a3, local only),
+  report shown in the chat. It also ran `yap go --help`, which started an old draft t11 (goal 7, escalated, harmless):
+  filed on yap's board (#53). Proposed to yap (#52): the goal's report goes to the session that asked, so it wakes.
+
 ## Next
 Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026-11-21):
 1. ~~Fix: a plain shell pane offers Terminal | Chat and opens an empty chat~~ done: Kodr's SessionEnd hook marks session.json

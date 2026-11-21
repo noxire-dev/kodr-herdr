@@ -29,6 +29,16 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 - The kodr layout's Agents list (`mod/kodr-agents`, herdr's own list copied) puts each agent's stage under its row:
   the task Claude has in progress, else its `yap doing` line, with how far through its task list it is ("Adding the
   stage line 2/5"). Agents with neither keep herdr's one-line row. Data: `feed/kodr-stages.mjs`.
+- The crew in the chat (with [yap](https://github.com/noxire-dev/yap)): when the chat's Claude hands a goal to yap's
+  crew (`yap goal "…"`, then `yap go`), the goal becomes a card after that turn. The card shows the goal's tickets,
+  each with its status, its review round and the line its agent is on. It also shows what needs you (a ticket that ran
+  out of review rounds) and, once everything merged, the crew's report, "What the crew did".
+  The card's states are Planning, Drafts ready, Running, Needs you, Writing the report, Done, Failed and Dropped, plus
+  "yap isn't running". The crew is yap's own: a planner drafts tickets with acceptance criteria, an agent works each
+  ticket in its own worktree, a fresh reviewer checks it, and merges pass the repo's gate.
+  Data: `feed/kodr-crew.mjs` reads the daemon's `/api/state`. A fixture chat can stand in for the daemon with
+  `crew-state.json` in its `~/.kodr-herdr/t/<name>/` folder. Agents hear about the crew at SessionStart when yap is
+  installed.
 - Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).
@@ -81,4 +91,4 @@ Bypass is offered (the session starts with `--allow-dangerously-skip-permissions
 - `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
 - `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`, `mod/kodr-preview` (with `feed/kodr-ports.mjs`); `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node feed/kodr-stages.mjs --self-check`, `node feed/kodr-todo.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node feed/kodr-stages.mjs --self-check`, `node feed/kodr-todo.mjs --self-check`, `node feed/kodr-crew.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`.
