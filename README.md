@@ -26,7 +26,10 @@ review queue. Node only; Windows and macOS.
   **Review**: a read-only Claude (`claude -p`, Read/Grep/git diff only) reads the branch's diff against the default branch
   and the brief, and the card lists blockers, majors and minors with a fix each; **Send to its Claude** types the ones to
   fix into the card's agent. A new commit marks the review out of date. Review model: `reviewModel` in
-  `~/.kodr-herdr/config.json` (or `KODR_REVIEW_MODEL`). It never merges. `kodr-mission.open-<N>` opens a card.
+  `~/.kodr-herdr/config.json` (or `KODR_REVIEW_MODEL`). The review never merges. After a clean review of the latest commit
+  the card offers **Open PR** (pushes the branch, opens a PR into the default branch that closes the issue), **Push to PR**
+  when the branch moved on, then **Squash and merge** (`gh pr merge --squash --match-head-commit`, the reviewed commit only),
+  then Move to Done. `kodr-mission.open-<N>` opens a card.
 
 `.kodr/checks.json`: `{ "setup": "npm ci", "pin": ["test/**", "**/*.test.js"], "checks": [{ "name": "test", "run": "npm test" }] }`.
 Pinned paths are put back as the base commit has them before the checks run, so editing a test can't make it pass.

@@ -9,7 +9,7 @@
 // Data: feed/kodr-mission.mjs (gh rinai); grouping and the space's real folder: board.js.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
-import { lanes, folderOf } from "./board.js";
+import { lanes, folderOf, mergeStep } from "./board.js";
 import { spaces, panes, agents, terminals, home, readTextFile, exec, hc, run, theme, nextCommand } from "herdr";
 
 const icon = (name) => `mods/kodr-mission/${name}.svg`;
@@ -109,6 +109,45 @@ export default class KodrMission extends View {
       this.busy = null;
       cx.notify();
     });
+  }
+
+  // Push the branch and open its PR (or bring the PR up to the reviewed commit); then merge it.
+  ship(verb, card, wt, cx) {
+    if (this.busy) return;
+    this.busy = verb; this.note = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        wt.pr = await this.feed(...(verb === "merge" ? ["merge", wt.path] : ["pr", wt.path, String(card.number), card.title]));
+        this.loadWorktrees(cx);
+        if (verb === "merge") this.load(cx); // the board sees the PR merged and the issue closed
+      } catch (e) { this.note = `${verb === "merge" ? "Didn't merge" : "Didn't open the PR"}: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  // The last step, after the review: Open PR, Push to PR, Merge, Merged. Every click is the person's.
+  mergeView(t, card, wt) {
+    const step = mergeStep(wt.review, wt.pr, wt.head), pr = wt.pr, busy = Boolean(this.busy);
+    const box = v_flex().mt(4).gap(8).px(12).py(10).rounded(4).border_1().border_color(t.border);
+    const head = (label, color = t.foreground) => h_flex().gap(8).items_center().child(div().flex_1().text_size(12.5).text_color(color).child(label));
+    const web = pr?.url ? this.button("m-pr-web", "View PR", t, "plain", () => exec("explorer", [pr.url]).catch(() => {})) : null;
+    const hint = (text) => div().text_size(11.5).text_color(t.dim).child(text);
+    if (step === "merged") return box.child(head(`Merged PR #${pr.number} into ${pr.base ?? "the default branch"}`, t.done).when(Boolean(web), (el) => el.child(web))
+        .when(card.column !== "done", (el) => el.child(this.button("m-done", this.busy === "move:done" ? "Moving…" : "Move to Done", t, "primary", (cx) => this.move(card, "done", cx), busy))))
+      .child(hint("The worktree can go now: Remove, above. The branch stays."));
+    if (step === "review") return box.child(head(pr ? `PR #${pr.number}` : "Merge", t.muted).when(Boolean(web), (el) => el.child(web)))
+      .child(hint(pr ? "Merging waits for a clean review of the latest commit." : "Opens after a clean review of the latest commit: Kodr pushes the branch and opens a PR that closes the issue."));
+    if (step === "empty") return box.child(head("Nothing to merge yet", t.muted)).child(hint("The branch has no commits beyond the default branch."));
+    if (step === "open") return box.child(head("Ready to merge").child(this.button("m-pr", this.busy === "pr" ? "Opening…" : "Open PR", t, "primary", (cx) => this.ship("pr", card, wt, cx), busy)))
+      .child(hint(`Pushes ${wt.branch} and opens a PR into the default branch that closes #${card.number}.`));
+    if (step === "push") return box.child(head(`PR #${pr.number} is behind this branch`).when(Boolean(web), (el) => el.child(web))
+        .child(this.button("m-push", this.busy === "pr" ? "Pushing…" : "Push to PR", t, "primary", (cx) => this.ship("pr", card, wt, cx), busy)))
+      .child(hint("The reviewed commit isn't on GitHub yet."));
+    return box.child(head(`PR #${pr.number} holds the reviewed commit`).when(Boolean(web), (el) => el.child(web))
+        .child(this.button("m-merge", this.busy === "merge" ? "Merging…" : "Squash and merge", t, "primary", (cx) => this.ship("merge", card, wt, cx), busy)))
+      .child(hint(`GitHub refuses it if the PR changed since ${wt.head?.slice(0, 7)}, or its required checks haven't passed.`));
   }
 
   // The findings to fix, typed into the card's own Claude.
@@ -395,7 +434,7 @@ export default class KodrMission extends View {
             Boolean(this.busy) || Boolean(agent) || same(this.folder, wt.path)))))
         .when(Boolean(wt) && (Boolean(agent) || same(this.folder, wt.path)), (el) => el.child(div().text_size(11.5).text_color(t.dim)
           .child(agent ? "Remove it once its Claude is closed." : "You're in it: remove it from the repo's space.")))
-        .when(Boolean(wt), (el) => el.child(this.reviewView(t, wt, agent)))
+        .when(Boolean(wt), (el) => el.child(this.reviewView(t, wt, agent)).child(this.mergeView(t, card, wt)))
         .child(h_flex().pt(2).gap(2).flex_wrap().items_center()
           .children(COLUMNS.map(([k, label]) => div().id(`mv-${k}`).px(7).h(24).flex().items_center().rounded(4).text_size(11.5)
             .when(k === card.column, (el) => el.bg(t.selected).text_color(t.foreground))

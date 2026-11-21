@@ -40,3 +40,15 @@ export function lanes(board, { filter = "all", query = "", extra = false, viewer
   }));
   return { lanes: shown, counts, total: all.length };
 }
+
+// Where a card's branch is on its way to merging. review: no clean review of the checked-out commit yet
+// (or it had uncommitted changes); open: push and open a PR; push: the PR is behind that commit;
+// merge: the PR holds exactly the reviewed commit; merged. empty: no commits beyond the default branch.
+export function mergeStep(review, pr, head) {
+  if (pr?.merged) return "merged";
+  const clean = review?.state === "done" && !review.fix && review.head === head && !review.dirty;
+  if (!clean) return "review";
+  if (review.empty) return "empty";
+  if (!pr) return "open";
+  return pr.head === head ? "merge" : "push";
+}

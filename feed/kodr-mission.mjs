@@ -15,6 +15,9 @@
 //                        default branch; it writes <worktree's git dir>/kodr-review.json, which `worktrees` reports
 //                        as each checkout's `review`: running | done {findings, summary, head} | error. Never edits or merges.
 //                        Model: KODR_REVIEW_MODEL, else config.json "reviewModel", else Claude's default.
+//   pr <worktree> N TITLE  {number, url, head}  after a clean review of HEAD: pushes the branch and opens a PR into the
+//                        default branch that closes #N (or reuses the open one); kept in <git dir>/kodr-pr.json
+//   merge <worktree>     {merged}  gh pr merge --squash --match-head-commit HEAD, only when that PR holds the reviewed commit
 // Every answer is one JSON line; failures are {"error": "..."} with what to do about it.
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -22,6 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { mergeStep } from "../mod/kodr-mission/board.js";
 
 const gh = (cwd, args) => new Promise((resolve, reject) => {
   execFile("gh", ["rinai", ...args], { cwd, maxBuffer: 32 << 20, timeout: 60_000, windowsHide: true }, (err, stdout, stderr) => {
@@ -139,7 +143,7 @@ async function runReview(wt, n) {
     const base = await baseOf(wt), head = await git(wt, ["rev-parse", "HEAD"]);
     const dirty = Boolean(await git(wt, ["status", "--porcelain"]));
     if (!(await git(wt, ["diff", "--stat", `${base}...HEAD`]))) {
-      return write({ state: "done", base, head, dirty, findings: [], summary: `No commits on this branch beyond ${base} yet.` });
+      return write({ state: "done", base, head, dirty, empty: true, findings: [], summary: `No commits on this branch beyond ${base} yet.` });
     }
     let model = process.env.KODR_REVIEW_MODEL;
     try { model ??= JSON.parse(fs.readFileSync(path.join(os.homedir(), ".kodr-herdr", "config.json"), "utf8")).reviewModel; } catch {}
@@ -159,8 +163,63 @@ async function runReview(wt, n) {
 async function worktreesWithReviews(cwd) {
   const list = parseWorktrees(await git(cwd, ["worktree", "list", "--porcelain"]));
   return Promise.all(list.map(async (w) => {
-    try { return { ...w, review: reviewState(readState(await stateFile(w.path)), w.head, alive) }; } catch { return w; }
+    try {
+      const dir = path.dirname(await stateFile(w.path));
+      return { ...w, review: reviewState(readState(path.join(dir, "kodr-review.json")), w.head, alive), pr: readState(path.join(dir, "kodr-pr.json")) };
+    } catch { return w; }
   }));
+}
+
+// ---- push + PR, then merge (squash, pinned to the reviewed commit). Both refuse unless mergeStep allows.
+
+const ghPlain = (cwd, args) => new Promise((resolve, reject) => {
+  execFile("gh", args, { cwd, maxBuffer: 8 << 20, timeout: 120_000, windowsHide: true }, (err, stdout, stderr) => {
+    if (err) reject(new Error(explain(String(stderr || err.message))));
+    else resolve(stdout.trim());
+  });
+});
+
+async function where(wt) {
+  const dir = path.dirname(await stateFile(wt)), head = await git(wt, ["rev-parse", "HEAD"]);
+  const review = reviewState(readState(path.join(dir, "kodr-review.json")), head, alive);
+  const prPath = path.join(dir, "kodr-pr.json");
+  return { head, review, prPath, pr: readState(prPath), step: mergeStep(review, readState(prPath), head) };
+}
+
+export const prBody = (n, review) =>
+  `Closes #${n}\n\nReviewed by Kodr at ${review.head.slice(0, 7)}: ${review.summary || "no findings to fix."}` +
+  (review.findings?.length ? `\n\nMinor, left for later:\n${review.findings.map((f) => `- ${f.file}${f.line ? `:${f.line}` : ""}: ${f.what}`).join("\n")}` : "");
+
+async function openPr(wt, n, title) {
+  const w = await where(wt);
+  if (w.step !== "open" && w.step !== "push") return { error: "Open a PR after a clean review of the latest commit." };
+  const branch = await git(wt, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const base = (await baseOf(wt)).replace(/^origin\//, "");
+  await git(wt, ["push", "-u", "origin", branch]);
+  let pr = w.pr;
+  if (!pr) {
+    // One made outside Kodr for this branch is used as it is.
+    const found = JSON.parse(await ghPlain(wt, ["pr", "list", "--head", branch, "--state", "open", "--json", "number,url"]) || "[]")[0];
+    if (found) pr = { number: found.number, url: found.url, base };
+    else {
+      const url = await ghPlain(wt, ["pr", "create", "--base", base, "--head", branch, "--title", title || branch, "--body", prBody(n, w.review)]);
+      pr = { number: Number(/\/pull\/(\d+)/.exec(url)?.[1]), url: url.split("\n").pop(), base };
+    }
+  }
+  pr = { ...pr, head: w.head, at: Date.now() };
+  fs.writeFileSync(w.prPath, JSON.stringify(pr));
+  return pr;
+}
+
+async function mergePr(wt) {
+  const w = await where(wt);
+  const why = { push: "The PR is behind this branch: push first.", open: "Open a PR first.", merged: "Already merged.",
+    review: "Merge needs a clean review of the latest commit." };
+  if (w.step !== "merge") return { error: why[w.step] };
+  await ghPlain(wt, ["pr", "merge", String(w.pr.number), "--squash", "--match-head-commit", w.head]);
+  const pr = { ...w.pr, merged: true, mergedAt: Date.now() };
+  fs.writeFileSync(w.prPath, JSON.stringify(pr));
+  return pr;
 }
 
 // gh's and gh rinai's failures, said as what the person can do.
@@ -169,6 +228,7 @@ export function explain(msg) {
   if (/ENOENT|not recognized|command not found/i.test(m) && !/rinai/.test(m)) return "GitHub CLI (gh) isn't installed.";
   if (/unknown command "rinai"|extension.*not found/i.test(m)) return "Rinai isn't installed: gh extension install noxire-dev/gh-rinai";
   if (/not in a repository/i.test(m)) return "This folder isn't a GitHub repository.";
+  if (/point to a known GitHub host/i.test(m)) return "This repository's remote isn't on GitHub, so there's no PR to open.";
   if (/gh auth login|not logged in/i.test(m)) return "GitHub CLI isn't signed in: gh auth login";
   return m.replace(/^gh rinai: /, "").split("\n")[0] || "gh rinai failed";
 }
@@ -184,6 +244,8 @@ async function main([verb, cwd, n, col]) {
   if (verb === "worktrees") return { worktrees: await worktreesWithReviews(cwd) };
   if (verb === "review-run") { await runReview(cwd, n); return { ok: true }; }
   if (verb === "review" && /^\d+$/.test(n ?? "")) return await startReview(cwd, n);
+  if (verb === "pr" && /^\d+$/.test(n ?? "")) return await openPr(cwd, n, col);
+  if (verb === "merge") return await mergePr(cwd);
   if (verb === "unworktree") { await git(cwd, ["worktree", "remove", n]); return { ok: true }; }
   if (!/^\d+$/.test(n ?? "")) return { error: "usage: kodr-mission.mjs board|worktrees|brief|claim|move|worktree|unworktree <cwd> [N|PATH] [COLUMN|TITLE]" };
   if (verb === "worktree") return await worktree(cwd, n, col ?? "");
@@ -197,6 +259,8 @@ if (process.argv[2] === "--self-check") {
   assert.equal(forPerson("# #1 T\n\n## How to work this task\nx\n## Description\nbody"), "## Description\nbody");
   assert.equal(explain("gh rinai: not in a repository; pass -R OWNER/REPO\n"), "This folder isn't a GitHub repository.");
   assert.equal(explain('unknown command "rinai" for "gh"'), "Rinai isn't installed: gh extension install noxire-dev/gh-rinai");
+  assert.equal(explain("None of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`"),
+    "This repository's remote isn't on GitHub, so there's no PR to open.");
   assert.equal(branchFor(246, "Agents tab: delete a chat!"), "rinai/246-agents-tab-delete-a-chat");
   assert.equal(branchFor(7, "Ünïcode — only"), "rinai/7-n-code-only");
   assert.equal(slug("rinai/246-agents-tab"), "rinai-246-agents-tab");
@@ -212,6 +276,8 @@ if (process.argv[2] === "--self-check") {
   assert.equal(reviewState(done, "b", up).stale, true);
   assert.equal(reviewState({ state: "done", head: "a", findings: [{ level: "minor" }] }, "a", up).fix, 0);
   assert.match(reviewPrompt(7, "origin/main"), /gh rinai brief 7[\s\S]*git diff origin\/main\.\.\.HEAD/);
+  assert.match(prBody(7, { head: "abcdef123", summary: "Ready.", findings: [{ file: "a.js", line: 3, what: "nit" }] }),
+    /^Closes #7\n\nReviewed by Kodr at abcdef1: Ready\.[\s\S]*- a\.js:3: nit$/);
   console.log("mission: ok");
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2))
