@@ -1,4 +1,4 @@
-# Handoff (2026-11-20)
+# Handoff (2026-11-21)
 
 Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only (no remote yet).
 
