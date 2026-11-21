@@ -301,7 +301,7 @@ export default class KodrMission extends View {
   mergeView(t, card, wt) {
     const step = mergeStep(wt.review, wt.pr, wt.head), pr = wt.pr, busy = Boolean(this.busy);
     const box = v_flex().mt(4).gap(8).px(12).py(10).rounded(4).border_1().border_color(t.border);
-    const head = (label, color = t.foreground) => h_flex().gap(8).items_center().child(div().flex_1().text_size(12.5).text_color(color).child(label));
+    const head = (label, color = t.foreground) => h_flex().gap(8).items_center().child(div().flex_1().min_w(0).text_size(12.5).text_color(color).child(label));
     const web = pr?.url ? this.button("m-pr-web", "View PR", t, "plain", () => exec("explorer", [pr.url]).catch(() => {})) : null;
     const hint = (text) => div().text_size(11.5).text_color(t.dim).child(text);
     if (step === "merged") return box.child(head(`Merged PR #${pr.number} into ${pr.base ?? "the default branch"}`, t.done).when(Boolean(web), (el) => el.child(web))
@@ -852,7 +852,7 @@ export default class KodrMission extends View {
             .child(this.mark(t, card, agent)).child(div().text_size(12.5).text_color(agent.status === "blocked" ? t.blocked : t.foreground).child(STATUS[agent.status])))
           .when(Boolean(this.progressLine(agent)), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(this.progressLine(agent))))
           .child(this.button("m-go", "Go to it", t, "primary", () => run("agent.focus", { terminal: agent.terminal })))))
-        .when(!agent && card.column !== "done" && !(this.pending?.n === card.number) && !["running", "error"].includes(wt?.setup?.state), (el) => el.child(div().pt(4).child(
+        .when(!agent && card.column !== "done" && !(this.pending?.n === card.number) && !["running", "error"].includes(wt?.setup?.state) && !wt?.pr?.merged, (el) => el.child(div().pt(4).child(
           this.button("m-start", this.busy === "start" ? "Starting…" : wt ? "Start a Claude in its worktree" : "Start a Claude in a new worktree", t, "primary", (cx) => this.start(card, cx), Boolean(this.busy)))))
         .when(Boolean(wt?.setup) && !agent, (el) => el.child(this.jobView(t, "m-setup", wt.setup, "Setup", [
           this.button("m-setup-retry", this.busy === "setup" ? "Running…" : "Retry setup", t, "plain", (cx) => this.retrySetup(card, wt, cx), Boolean(this.busy)),
