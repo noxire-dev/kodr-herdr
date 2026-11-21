@@ -4,6 +4,8 @@ Kodr turns Herdr's Claude Code panes into a workbench. Each Claude keeps its rea
 **Terminal | Chat** in the pane header switches the same session to a structured chat. Around that, Kodr adds what an
 agent's work needs before you trust it:
 
+![A turn in the chat: the work folded into one line, the answer, the changed files with its checkpoint and passing checks; Mission beside it with the repo's todos](docs/screenshots/chat-and-mission.png)
+
 - **Chat**: your message, then one "Worked for 1m 32s · 6 tool calls" line per turn holding the narration, thinking and
   tool calls, then the answer and a changed-files card. Permission asks, questions and plans are cards you answer in
   the chat or the terminal. `/` commands, `$` skills, `@` files, pasted images, pictures a tool brought back, Ctrl+F.
@@ -16,8 +18,13 @@ agent's work needs before you trust it:
   one), questions agents asked you with Reply, and the yap board when [yap](https://github.com/noxire-dev/yap) runs. Needs nothing but Node. With [Rinai](https://github.com/noxire-dev/gh-rinai) installed, the repo's issues show
   below: start an agent on a card in its own worktree, have a read-only Claude review the branch, send the findings
   back (review rounds), open the PR and squash-merge it, optionally all by itself.
+- **The crew** (with yap): when work splits, the chat's Claude hands the goal to yap's crew. A planner drafts tickets,
+  an agent works each one in its own worktree, a fresh reviewer checks it, and merges pass your gate. The goal shows
+  in the chat as one live card with each ticket's round and current step, and ends with the crew's report.
 - **Preview**: the dev servers running in your terminals, one key to open them.
 - **Notifications** (Windows): a desktop toast when a Claude needs you or finishes while you're elsewhere, per space.
+
+![yap's crew in the chat: goals planning, waiting to start, and running, each ticket with its round and current step](docs/screenshots/crew-running.png)
 
 Node only (plus one PowerShell script for the Windows notifications).
 
