@@ -69,11 +69,13 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   the branch or `gh pr create` with "Closes #N" + the review summary; <git dir>/kodr-pr.json) and `merge <wt>`
   (`gh pr merge --squash --match-head-commit HEAD`). Card: Open PR / Push to PR / Squash and merge / Merged + Move to Done.
   Seen: gate refusals, push to a bare origin, the non-GitHub error, "empty" on a branch with no commits, board row
-  "reviewed clean". NOT exercised: real `gh pr create` / `gh pr merge` (needs a GitHub repo that isn't the person's real
-  board) and the merge box on screen (the person was using the window).
+  "reviewed clean". Run for real on noxire-dev/issues-scratch (the person's test repo): issue #42, Haiku review clean
+  against its brief, `pr` opened PR #43 (Closes #42 + review summary), `merge` refused after a new local commit, then
+  squash-merged #43 and GitHub closed #42. Test branch deleted. NOT seen on screen: the merge box (the person was using
+  the window); check it next time Herdr is free.
 
 ## Next
-1. Exercise Open PR → Squash and merge on a private scratch GitHub repo with a Rinai board (creating it needs the user's OK).
+1. Screenshot the merge box states (Open PR, Push to PR, Squash and merge, Merged) on an issues-scratch card.
 2. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
 3. The issues space's plain pwsh pane offers Terminal | Chat and shows an empty chat (kodr-pane's agent detection).
 Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
