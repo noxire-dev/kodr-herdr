@@ -118,6 +118,12 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   TaskCreate), accept done/failed, settings on/off. Not seen: accept running (it took 1s), the merge box's "Kept" line
   (the rule is in the self-check; a real keep needs a commit landing mid-merge), Start → setup → Claude in one click.
 
+- Agents list with stages (user's idea, 2026-11-21, d4c4635): `mod/kodr-agents` = herdr's `agents` mod copied, plus a
+  second line per agent: in-progress task (activeForm) else `yap doing`, and done/total tasks. Feed `feed/kodr-stages.mjs`
+  (polled every 4s, one run for all agents, ~0.1s). The kodr layout's agents block points at it. Seen live: working rows
+  with yap doing lines; 2/5 with a task in progress (fixture on t1t, restored). Not seen: a blocked or done row with a
+  stage. Re-copy herdr's `agents` when herdr updates it (Kodr parts marked "Kodr:").
+
 ## Next
 Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026-11-21):
 1. Fix: a plain shell pane offers Terminal | Chat and opens an empty chat (item 3 below).
