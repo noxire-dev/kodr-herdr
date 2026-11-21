@@ -2,7 +2,8 @@
 // tab bar, or Ctrl+Shift+G): the Rinai board (rinai.dev, over GitHub issues) of the shown space's
 // repository, grouped by column, each card with the Claude working on it. A filter and chips (All,
 // Cycle, Waiting on you, Mine) narrow it. A card opens in the panel: its agent (Go to) or Start
-// (claims it, then a Claude in a new tab told to read the brief with gh rinai brief N), Move, the
+// (claims it, makes its worktree, a branch rinai/<N>-... off the default branch, then a Claude in a
+// space for it told to read the brief with gh rinai brief N), its worktree (Open, Remove), Move, the
 // brief. An agent is tied to its card by a terminal label set at Start (rinai.issue = owner/repo#N);
 // Rinai itself only records the claim (assignee + Ongoing).
 // Data: feed/kodr-mission.mjs (gh rinai); grouping and the space's real folder: board.js.
@@ -25,10 +26,15 @@ const ago = (at) => {
   return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
 };
 
+// Same folder, whichever slashes and case Herdr and git each use.
+const norm = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const same = (a, b) => norm(a) === norm(b);
+
 export default class KodrMission extends View {
   init(_props, cx) {
     this.folder = null; // the folder the board is for
     this.board = null;
+    this.worktrees = []; // the repo's checkouts on rinai/<N>-… branches: {n, branch, path}
     this.error = null;
     this.loading = false;
     this.at = 0;
@@ -54,9 +60,12 @@ export default class KodrMission extends View {
     if (!this.config) return;
     const folder = folderOf(this.space(), panes());
     if (folder !== this.folder) {
+      // A card's worktree space shows the same board: keep the board and the open card until the
+      // new folder's board turns out to be another repo's.
       this.folder = folder;
-      this.board = null; this.error = null; this.selected = null; this.briefs.clear(); this.note = null;
+      this.error = null; this.note = null;
       if (folder) this.load(cx);
+      else { this.board = null; this.selected = null; }
       cx.notify();
     } else if (folder && !this.loading && Date.now() - this.at > REFRESH_MS) this.load(cx);
     else cx.notify(); // agent status and "updated" stay current
@@ -76,11 +85,13 @@ export default class KodrMission extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const board = await this.feed("board", folder);
+        const [board, wt] = await Promise.all([this.feed("board", folder), this.feed("worktrees", folder).catch(() => ({ worktrees: [] }))]);
         if (folder !== this.folder) return;
-        this.board = board; this.error = null;
+        if (board.repo !== this.board?.repo) { this.selected = null; this.briefs.clear(); }
+        this.board = board; this.worktrees = wt.worktrees; this.error = null;
       } catch (e) {
         if (folder !== this.folder) return;
+        this.board = null; this.selected = null;
         this.error = String(e?.message ?? e);
       }
       this.loading = false;
@@ -113,24 +124,56 @@ export default class KodrMission extends View {
     return { terminal: term.address, status: a?.status ?? "idle" };
   }
 
-  // Claim it, then a Claude in a new tab here on the card, labelled with it.
+  worktreeFor(n) { return this.worktrees.find((w) => w.n === n) ?? null; }
+
+  // The space showing a folder, if any (a worktree space is named after its checkout).
+  spaceAt(path) {
+    return spaces().find((w) => !w.machine && same(folderOf(w, panes()), path)) ?? null;
+  }
+
+  // Claim it, put it in its own worktree (rinai/<N>-… from the default branch, made once and reused),
+  // and start a Claude there in a space of its own, labelled with the card. Your checkout isn't touched.
   start(card, cx) {
     if (this.busy) return;
     this.busy = "start"; this.note = null;
     cx.notify();
-    const folder = this.folder, repo = this.board.repo, space = this.space()?.id;
+    const folder = this.folder, repo = this.board.repo;
     cx.spawn(async (cx) => {
       try {
         await this.feed("claim", folder, String(card.number));
+        const wt = await this.feed("worktree", folder, String(card.number), card.title);
         // One line: Herdr hands the first message over a command line, where a whole brief's quotes and
         // newlines don't survive. The agent reads the brief itself.
-        const task = `Work Rinai issue #${card.number}: run \`gh rinai brief ${card.number}\` and do what it says. First run \`yap doing "#${card.number} ${card.title.replace(/["`$]/g, "")}"\` if yap is installed.`;
-        const r = await exec(this.config.herdrApp, ["do", "tab.new", JSON.stringify({ name: `#${card.number} ${card.title}`.slice(0, 32), space, folder, argv: this.config.launch, task })]);
+        const task = `Work Rinai issue #${card.number}: run \`gh rinai brief ${card.number}\` and do what it says. You are in its own worktree on branch ${wt.branch}. First run \`yap doing "#${card.number} ${card.title.replace(/["`$]/g, "")}"\` if yap is installed.`;
+        const there = this.spaceAt(wt.path);
+        // Spaces stay unnamed so they follow the checkout and nest under the repo's (as Herdr's New worktree does).
+        const [cmd, args] = there ? ["tab.new", { space: there.id, folder: wt.path, argv: this.config.launch, task }]
+          : ["space.new", { folder: wt.path, argv: this.config.launch, task }];
+        const r = await exec(this.config.herdrApp, ["do", cmd, JSON.stringify(args)]);
         const made = JSON.parse(r.stdout || "{}");
-        if (!made.terminal) throw new Error(made.error || r.stderr.trim() || "The tab didn't open");
+        if (!made.terminal) throw new Error(made.error || r.stderr.trim() || "The agent didn't open");
         await hc(["label", made.terminal, `${LABEL}=${repo}#${card.number}`]);
         this.load(cx);
       } catch (e) { this.note = `Didn't start: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  openWorktree(wt) {
+    const there = this.spaceAt(wt.path);
+    if (there) run("space.select", { id: there.id });
+    else run("space.new", { folder: wt.path });
+  }
+
+  // git worktree remove: refuses one with uncommitted changes; the branch stays.
+  removeWorktree(wt, cx) {
+    if (this.busy) return;
+    this.busy = "remove"; this.note = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try { await this.feed("unworktree", this.folder, wt.path); this.worktrees = this.worktrees.filter((w) => w !== wt); }
+      catch (e) { this.note = `Didn't remove the worktree: ${String(e?.message ?? e)}`; }
       this.busy = null;
       cx.notify();
     });
@@ -180,7 +223,8 @@ export default class KodrMission extends View {
     const agent = this.agentFor(c.number);
     const pr = c.pulls?.find((p) => p.state === "open");
     const second = agent ? STATUS[agent.status] : [c.assignees?.length ? c.assignees.map((a) => `@${a}`).join(" ") : null,
-      pr ? `PR #${pr.number}${pr.checks === "failure" ? " failing" : ""}` : null, this.board.cycle?.open?.includes(c.number) ? "cycle" : null].filter(Boolean).join(" · ");
+      pr ? `PR #${pr.number}${pr.checks === "failure" ? " failing" : ""}` : null, this.worktreeFor(c.number) ? "worktree" : null,
+      this.board.cycle?.open?.includes(c.number) ? "cycle" : null].filter(Boolean).join(" · ");
     return h_flex().id(`m${c.number}`).mx(6).px(8).py(6).gap(10).items_start().rounded(5).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(c.number, cx))
       .child(div().pt(5).flex_none().child(this.mark(t, c, agent)))
@@ -235,6 +279,7 @@ export default class KodrMission extends View {
 
   cardView(t, card) {
     const agent = this.agentFor(card.number);
+    const wt = this.worktreeFor(card.number);
     const brief = this.briefs.get(card.number);
     const pr = card.pulls?.[0];
     const meta = [COLUMN[card.column], card.priority !== "normal" ? card.priority : null, card.assignees?.length ? card.assignees.map((a) => `@${a}`).join(" ") : "unassigned",
@@ -249,7 +294,17 @@ export default class KodrMission extends View {
             .child(this.mark(t, card, agent)).child(div().text_size(12.5).text_color(agent.status === "blocked" ? t.blocked : t.foreground).child(STATUS[agent.status])))
           .child(this.button("m-go", "Go to it", t, "primary", () => run("agent.focus", { terminal: agent.terminal })))))
         .when(!agent && card.column !== "done", (el) => el.child(div().pt(4).child(
-          this.button("m-start", this.busy === "start" ? "Starting…" : "Start a Claude on it", t, "primary", (cx) => this.start(card, cx), Boolean(this.busy)))))
+          this.button("m-start", this.busy === "start" ? "Starting…" : wt ? "Start a Claude in its worktree" : "Start a Claude in a new worktree", t, "primary", (cx) => this.start(card, cx), Boolean(this.busy)))))
+        .when(!agent && !wt && card.column !== "done", (el) => el.child(div().text_size(11.5).text_color(t.dim)
+          .child("Claims the card. Claude asks once whether to trust the new folder; answer it in its tab.")))
+        .when(Boolean(wt), (el) => el.child(h_flex().gap(6).items_center()
+          .child(svg(icon("branch")).size(13).flex_none().text_color(t.dim))
+          .child(div().flex_1().min_w(0).truncate().font_family("monospace").text_size(11.5).text_color(t.muted).child(wt.branch))
+          .when(!same(this.folder, wt.path), (el) => el.child(this.button("m-wt-open", "Open", t, "plain", () => this.openWorktree(wt))))
+          .child(this.button("m-wt-rm", this.busy === "remove" ? "Removing…" : "Remove", t, "plain", (cx) => this.removeWorktree(wt, cx),
+            Boolean(this.busy) || Boolean(agent) || same(this.folder, wt.path)))))
+        .when(Boolean(wt) && (Boolean(agent) || same(this.folder, wt.path)), (el) => el.child(div().text_size(11.5).text_color(t.dim)
+          .child(agent ? "Remove it once its Claude is closed." : "You're in it: remove it from the repo's space.")))
         .child(h_flex().pt(2).gap(2).flex_wrap().items_center()
           .children(COLUMNS.map(([k, label]) => div().id(`mv-${k}`).px(7).h(24).flex().items_center().rounded(4).text_size(11.5)
             .when(k === card.column, (el) => el.bg(t.selected).text_color(t.foreground))

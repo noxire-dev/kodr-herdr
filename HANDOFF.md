@@ -29,8 +29,13 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   (Future, Done folded), filter + chips (All, Cycle, Waiting on you, Mine); a card opens in the panel with Start / Go to, Move,
   the brief. Repo folder = first pane's live cwd in the space (`board.js` folderOf; space.folder and terminal cwd are where
   things started). Check: `node mod/kodr-mission/board.check.mjs`. Data `feed/kodr-mission.mjs` (`gh rinai api GET /board`).
-  Start = claim + a Claude tab told to run `gh rinai brief N`, labelled `rinai.issue=owner/repo#N` for the card's live status.
-  Not exercised: Start's claim and Move against the real board (they write to GitHub); the labelled-agent half was.
+  Start = claim, then the card's worktree (`rinai/<N>-<title>` off origin/HEAD, at `<worktrees.directory>/<repo>/<slug>` like
+  Herdr's New worktree; reused if it exists), then `space.new` there (unnamed, so it nests under the repo's space) with a Claude
+  told to run `gh rinai brief N`, labelled `rinai.issue=owner/repo#N` for the card's live status. The card shows its worktree
+  with Open / Remove (`git worktree remove`, refuses uncommitted changes, keeps the branch; disabled while its Claude runs or
+  you're in it). A new folder makes Claude ask to trust it: the agent shows blocked until answered (deliberately not pre-trusted).
+  Not exercised: Start's claim and Move against the real board (they write to GitHub). Worktree make/reuse/remove, Open, and
+  space.new + label + task were run (scratch repo, and #246 locally with no claim).
 
 ## Next
 Nothing approved beyond this. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
