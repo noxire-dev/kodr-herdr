@@ -39,7 +39,12 @@ if (event === "session") {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext:
     `Kodr Mission has a todo board for this repo that the person watches. For work bigger than one turn, put it there: ` +
     `${todo} add "<title>" [--body "<details>"], then start <id> when you begin, note <id> "<progress>", block <id> "<why>", done <id>. ` +
-    `${todo} list shows the open ones; pick up one that fits before adding a duplicate.` } }));
+    `${todo} list shows the open ones; pick up one that fits before adding a duplicate.` +
+    // With yap installed: its crew is the way to split work across agents (the chat shows the goal as a card).
+    (fs.existsSync(path.join(process.env.YAP_HOME ?? path.join(os.homedir(), ".yap"), "token"))
+      ? ` When a task splits into independent pieces that each deserve their own agent, review and merge, hand it to yap's crew: ` +
+        `yap goal "<goal>" (a planner drafts tickets), then yap go to start them; the chat shows its progress and report.`
+      : "") } }));
 } else if (event === "end") {
   const file = path.join(dir, "session.json");
   const prev = readJson(file, null);

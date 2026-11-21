@@ -7,6 +7,7 @@ import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputS
 import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, shared, theme, settings, window, nextCommand } from "herdr";
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 import { yapRow, yapStrip } from "./yap.js";
+import { crewRow } from "./crew.js";
 import { splitBlocks, fenced } from "./blocks.js";
 import { turns, summary } from "./turns.js";
 import { hits as findHits, findRe, markMarkdown, MARK } from "./find.js";
@@ -899,7 +900,7 @@ export default class KodrChat extends View {
     items.forEach((x, n) => { for (const i of x.kind === "turn" ? [...x.work.map((r) => r._i), x.answer?._i, x.end?._i] : [x.i]) if (i != null) this.itemOfRow.set(i, n); });
     const out = items.map((x, n) => {
       if (x.kind === "user") return [`u${x.i}`, this.user(x.row, x.i, t), false];
-      if (x.kind === "aside") return [`a${x.i}`, x.row.kind === "yap" ? yapRow(this, x.row, x.i, t)
+      if (x.kind === "aside") return [`a${x.i}`, x.row.kind === "yap" ? yapRow(this, x.row, x.i, t) : x.row.kind === "crew" ? crewRow(x.row, x.i, t)
         : h_flex().id(`n${x.i}`).h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
           .child(div().h(1).w(16).bg(t.border)).child(x.row.text).child(div().h(1).flex_1().bg(t.border)), x.i >= this.newFrom];
       const live = working && n === lastTurn && !x.end && n === items.length - 1;

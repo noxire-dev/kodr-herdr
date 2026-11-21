@@ -11,15 +11,22 @@ import { terminalDir, roundDue } from "../lib/store.mjs";
 
 const hook = path.join(path.dirname(fileURLToPath(import.meta.url)), "kodr-hook.mjs");
 const t = `hookcheck-${process.pid}`, dir = terminalDir(t);
-const session = (id, entry) => execFileSync(process.execPath, [hook, "session"], {
+// A yap home with a token (yap installed) and one without, so the crew line is checked both ways on any machine.
+const withYap = fs.mkdtempSync(path.join(os.tmpdir(), "kodr-yap-")), noYap = fs.mkdtempSync(path.join(os.tmpdir(), "kodr-noyap-"));
+fs.writeFileSync(path.join(withYap, "token"), "x");
+const session = (id, entry, yapHome = withYap) => execFileSync(process.execPath, [hook, "session"], {
   input: JSON.stringify({ session_id: id, transcript_path: `/x/${id}.jsonl`, cwd: dir }),
-  env: { ...process.env, HC_TERMINAL_ID: t, CLAUDE_CODE_ENTRYPOINT: entry },
+  env: { ...process.env, HC_TERMINAL_ID: t, CLAUDE_CODE_ENTRYPOINT: entry, YAP_HOME: yapHome },
 });
 try {
   // The terminal's own Claude is told how to add to Mission's todo board; a nested one hears nothing.
   const told = JSON.parse(String(session("real", "cli"))).hookSpecificOutput;
   assert.equal(told.hookEventName, "SessionStart");
   assert.match(told.additionalContext, /kodr-todo\.mjs" add/);
+  // …and, with yap installed, when to hand a split goal to yap's crew (the chat shows it as a card).
+  assert.match(told.additionalContext, /yap goal "<goal>"[\s\S]*yap go/);
+  assert.doesNotMatch(JSON.parse(String(session("real", "cli", noYap))).hookSpecificOutput.additionalContext, /yap goal/);
+  fs.rmSync(withYap, { recursive: true, force: true }); fs.rmSync(noYap, { recursive: true, force: true });
   assert.equal(String(session("nested", "sdk-cli")), "");
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "session.json"), "utf8")).session, "real");
   // SessionEnd marks the session ended (the pane stops offering Chat); another session's end doesn't; a new one clears it.

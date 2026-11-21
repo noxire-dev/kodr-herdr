@@ -32,4 +32,9 @@ const mixed = turns([say("hello"), end(1000), u("x"), { kind: "note", text: "Int
 assert.deepEqual(mixed.map((x) => x.kind), ["turn", "user", "aside", "turn"]);
 assert.equal(mixed[0].answer.text, "hello");
 
+// A crew card (a goal handed to yap's crew) stands outside the turn's fold, after the turn that made it.
+const crewed = turns([u("split it"), { kind: "tool", name: "Bash", summary: "yap goal x" }, { kind: "crew", goal: 3 }, say("handed it"), end(9)]);
+assert.deepEqual(crewed.map((x) => x.kind), ["user", "turn", "aside"]);
+assert.deepEqual([crewed[1].work.length, crewed[1].answer.text, crewed[2].row.goal], [1, "handed it", 3]);
+
 console.log("turns: ok");

@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { terminalDir, readJson, writeJson, tailLines, transcriptOf, claudeProcess } from "../lib/store.mjs";
+import { goalOf, attach } from "./kodr-crew.mjs";
 
 const TAIL = 32 * 1024 * 1024, MAX_ROWS = 400, MAX_TEXT = 20_000, MAX_OUT = 2_000, MAX_DIFF = 80;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + "\n…" : s);
@@ -206,6 +207,9 @@ export function feed(t) {
             // A call stopped or turned down (Stop, Ctrl+Enter, Deny) didn't fail.
             row.state = !b.is_error ? "ok" : out.startsWith("The user doesn't want to proceed with this tool use") ? "stopped" : "error";
             row.output = out.length > MAX_OUT ? "…" + out.slice(-MAX_OUT) : out;
+            // A goal handed to yap's crew: a card of its own (filled with the crew's live state by attach()).
+            const goal = /^(Bash|PowerShell)$/.test(row.name) ? goalOf(row.summary, out) : null;
+            if (goal) rows.push({ kind: "crew", goal, at: l.timestamp });
             // A Read of a picture, a browser screenshot: the chat shows the image itself.
             const pics = (Array.isArray(b.content) ? b.content : []).filter((x) => x.type === "image").map((x) => imageFile(x.source)).filter(Boolean);
             if (pics.length) row.images = pics;
@@ -407,6 +411,26 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const cm = feed(t).rows;
     fs.rmSync(d, { recursive: true, force: true });
     assert.deepEqual(cm.map((r) => [r.kind, r.text]), [["user", "my real message"], ["note", "Context compacted: earlier turns were summarized for Claude"]]);
+    // A goal handed to yap's crew becomes a crew row after its call; a failed `yap goal` doesn't.
+    const crew = [
+      { type: "assistant", uuid: "g1", message: { content: [{ type: "tool_use", id: "y1", name: "Bash", input: { command: `yap goal "split the parser" && yap go` } }] } },
+      { type: "user", uuid: "g2", timestamp: "2026-11-21T10:00:00Z", message: { content: [{ type: "tool_result", tool_use_id: "y1", content: "goal 12 on issues: a planner is drafting tickets. `yap status` shows them, `yap go` starts them." }] } },
+      { type: "assistant", uuid: "g3", message: { content: [{ type: "tool_use", id: "y2", name: "Bash", input: { command: "yap goal again" } }] } },
+      { type: "user", uuid: "g4", message: { content: [{ type: "tool_result", tool_use_id: "y2", is_error: true, content: "the daemon is not running" }] } },
+    ];
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "t.jsonl"), crew.map((x) => JSON.stringify(x)).join("\n"));
+    fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
+    const cr = feed(t).rows;
+    fs.rmSync(d, { recursive: true, force: true });
+    assert.deepEqual(cr.filter((r) => r.kind === "crew").map((r) => r.goal), [12]);
     console.log("feed: ok");
-  } else process.stdout.write(JSON.stringify(feed(process.argv[2]) ?? { none: true }));
+  } else {
+    // Crew cards carry the crew's live state: one read of yap's daemon, only when the chat has one.
+    const v = feed(process.argv[2]);
+    // A fixture session (screenshots) can stand in for the daemon with crew-state.json in its folder.
+    const fixture = v?.terminal && readJson(path.join(terminalDir(v.terminal), "crew-state.json"), null);
+    if (v?.rows) await attach(v.rows, fixture ? async () => fixture : undefined);
+    process.stdout.write(JSON.stringify(v ?? { none: true }));
+  }
 }

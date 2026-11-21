@@ -11,7 +11,7 @@ export function turns(rows) {
   const open = (at) => { turn = { kind: "turn", at, work: [], answer: null, end: null }; out.push(turn); return turn; };
   rows.forEach((r, i) => {
     if (r.kind === "user") { out.push({ kind: "user", row: r, i }); turn = null; return; }
-    if (r.kind === "yap" || r.kind === "note") { out.push({ kind: "aside", row: r, i }); return; }
+    if (r.kind === "yap" || r.kind === "note" || r.kind === "crew") { out.push({ kind: "aside", row: r, i }); return; }
     const t = turn ?? open(i);
     if (r.kind === "end") { t.end = { ...r, _i: i }; turn = null; return; }
     t.work.push({ ...r, _i: i });
