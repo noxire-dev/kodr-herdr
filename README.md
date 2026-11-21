@@ -20,6 +20,11 @@ review queue. Node only; Windows and macOS.
 - Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).
+- Mission (the Mission button or `Ctrl+Shift+G`): the Rinai board of the space's repo. A card with a worktree has
+  **Review**: a read-only Claude (`claude -p`, Read/Grep/git diff only) reads the branch's diff against the default branch
+  and the brief, and the card lists blockers, majors and minors with a fix each; **Send to its Claude** types the ones to
+  fix into the card's agent. A new commit marks the review out of date. Review model: `reviewModel` in
+  `~/.kodr-herdr/config.json` (or `KODR_REVIEW_MODEL`). It never merges. `kodr-mission.open-<N>` opens a card.
 
 `.kodr/checks.json`: `{ "setup": "npm ci", "pin": ["test/**", "**/*.test.js"], "checks": [{ "name": "test", "run": "npm test" }] }`.
 Pinned paths are put back as the base commit has them before the checks run, so editing a test can't make it pass.
@@ -36,4 +41,4 @@ Bypass is offered (the session starts with `--allow-dangerously-skip-permissions
 - `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
 - `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`; `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node mod/kodr-chat/blocks.check.mjs`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node mod/kodr-chat/blocks.check.mjs`, `node feed/kodr-mission.mjs --self-check`.

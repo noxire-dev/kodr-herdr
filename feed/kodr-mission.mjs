@@ -11,8 +11,12 @@
 //                        from the default branch (origin/HEAD, fetched), at <worktrees.directory>/<repo>/<branch slug>
 //                        like Herdr's New worktree (settings.json "worktrees.directory", default ~/.herdr/worktrees)
 //   unworktree <cwd> PATH   {ok}  git worktree remove (refuses one with changes; the branch stays)
+//   review <worktree> N  {ok}  starts a read-only Claude (claude -p, detached) on the branch's diff against the
+//                        default branch; it writes <worktree's git dir>/kodr-review.json, which `worktrees` reports
+//                        as each checkout's `review`: running | done {findings, summary, head} | error. Never edits or merges.
+//                        Model: KODR_REVIEW_MODEL, else config.json "reviewModel", else Claude's default.
 // Every answer is one JSON line; failures are {"error": "..."} with what to do about it.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -41,8 +45,8 @@ export const branchFor = (n, title) => `rinai/${n}-${title.toLowerCase().replace
 export function parseWorktrees(text) {
   return text.replace(/\r/g, "").split("\n\n").flatMap((block) => {
     const wt = /^worktree (.+)$/m.exec(block)?.[1], br = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
-    const n = /^rinai\/(\d+)(?:-|$)/.exec(br ?? "")?.[1];
-    return wt && n ? [{ n: Number(n), branch: br, path: wt }] : [];
+    const n = /^rinai\/(\d+)(?:-|$)/.exec(br ?? "")?.[1], head = /^HEAD (\w+)$/m.exec(block)?.[1];
+    return wt && n ? [{ n: Number(n), branch: br, path: wt, head }] : [];
   });
 }
 function worktreeRoot() {
@@ -71,6 +75,94 @@ async function worktree(cwd, n, title) {
   return { n: Number(n), branch, path: dir, made: true };
 }
 
+// ---- review before merge
+
+const REVIEW_TOOLS = ["Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(gh rinai brief:*)"];
+const FINDINGS = {
+  type: "object",
+  required: ["summary", "findings"],
+  properties: {
+    summary: { type: "string", description: "One sentence: is this branch ready to merge, and why." },
+    findings: { type: "array", items: { type: "object", required: ["level", "file", "what", "fix"], properties: {
+      level: { enum: ["blocker", "major", "minor"] }, file: { type: "string" }, line: { type: "integer" },
+      what: { type: "string" }, fix: { type: "string" } } } },
+  },
+};
+export const reviewPrompt = (n, base) => [
+  `You review the work on this branch (Rinai issue #${n}) before it can merge. Read only: never edit files, commit or push.`,
+  `- Read the task with \`gh rinai brief ${n}\`, then the diff with \`git diff ${base}...HEAD\` and the files it touches.`,
+  `- Each finding has a level: blocker (wrong, breaks something, or unsafe), major (should be fixed before merging), minor (a nit or a later improvement).`,
+  `- Be concrete: file, line, what is wrong and what to do instead. No praise, no summary of the diff. No findings is a fine answer.`,
+  `- Something the task asked for and the diff doesn't do is a finding.`,
+].join("\n");
+
+// The state file, as the card shows it: a running review whose process is gone has stopped; a done one
+// for an older commit is stale.
+export function reviewState(s, head, alive) {
+  if (!s) return null;
+  if (s.state === "running" && !alive(s.pid)) return { ...s, state: "error", error: "The review stopped before it finished." };
+  if (s.state === "done") {
+    const fix = s.findings.filter((f) => f.level !== "minor").length;
+    return { ...s, fix, stale: Boolean(head && s.head && s.head !== head) };
+  }
+  return s;
+}
+const alive = (pid) => { try { return Boolean(pid) && process.kill(pid, 0); } catch (e) { return e.code === "EPERM"; } };
+const stateFile = async (wt) => path.join(await git(wt, ["rev-parse", "--absolute-git-dir"]), "kodr-review.json");
+const readState = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+
+// origin's default branch when there is one, else a local main or master.
+async function baseOf(wt) {
+  const remote = await git(wt, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => null);
+  if (remote) return remote;
+  for (const b of ["main", "master"]) if (await git(wt, ["rev-parse", "--verify", "--quiet", b]).then(() => true, () => false)) return b;
+  throw new Error("No default branch to review against (no origin/HEAD, main or master).");
+}
+
+async function startReview(wt, n) {
+  const file = await stateFile(wt);
+  const now = readState(file);
+  if (now?.state === "running" && alive(now.pid)) return { error: "A review is already running." };
+  const env = { ...process.env };
+  delete env.HC_TERMINAL_ID; // Kodr's hooks stay out of the reviewer's session
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "review-run", wt, n],
+    { cwd: wt, env, detached: true, stdio: "ignore", windowsHide: true });
+  fs.writeFileSync(file, JSON.stringify({ state: "running", pid: child.pid, at: Date.now() }));
+  child.unref();
+  return { ok: true };
+}
+
+async function runReview(wt, n) {
+  const file = await stateFile(wt), at = Date.now();
+  const write = (s) => fs.writeFileSync(file, JSON.stringify({ ...s, at, ms: Date.now() - at }));
+  try {
+    const base = await baseOf(wt), head = await git(wt, ["rev-parse", "HEAD"]);
+    const dirty = Boolean(await git(wt, ["status", "--porcelain"]));
+    if (!(await git(wt, ["diff", "--stat", `${base}...HEAD`]))) {
+      return write({ state: "done", base, head, dirty, findings: [], summary: `No commits on this branch beyond ${base} yet.` });
+    }
+    let model = process.env.KODR_REVIEW_MODEL;
+    try { model ??= JSON.parse(fs.readFileSync(path.join(os.homedir(), ".kodr-herdr", "config.json"), "utf8")).reviewModel; } catch {}
+    const args = ["-p", reviewPrompt(n, base), "--output-format", "json", "--json-schema", JSON.stringify(FINDINGS),
+      "--permission-mode", "dontAsk", "--allowedTools", ...REVIEW_TOOLS, "--disallowedTools", "Edit", "Write", "NotebookEdit",
+      ...(model ? ["--model", model] : [])];
+    const out = await new Promise((resolve, reject) => execFile("claude", args, { cwd: wt, maxBuffer: 32 << 20, timeout: 20 * 60_000, windowsHide: true },
+      (err, stdout, stderr) => (err && !stdout ? reject(new Error(String(stderr || err.message).trim().split("\n").pop())) : resolve(stdout))));
+    const r = JSON.parse(out), got = r.structured_output;
+    if (!got?.findings) throw new Error(r.result ? String(r.result).slice(0, 300) : "The reviewer gave no findings.");
+    write({ state: "done", base, head, dirty, findings: got.findings, summary: got.summary ?? "", cost: r.total_cost_usd });
+  } catch (e) {
+    write({ state: "error", error: String(e?.message ?? e) });
+  }
+}
+
+async function worktreesWithReviews(cwd) {
+  const list = parseWorktrees(await git(cwd, ["worktree", "list", "--porcelain"]));
+  return Promise.all(list.map(async (w) => {
+    try { return { ...w, review: reviewState(readState(await stateFile(w.path)), w.head, alive) }; } catch { return w; }
+  }));
+}
+
 // gh's and gh rinai's failures, said as what the person can do.
 export function explain(msg) {
   const m = msg.trim();
@@ -89,7 +181,9 @@ export const forPerson = (brief) => {
 
 async function main([verb, cwd, n, col]) {
   if (verb === "board") return JSON.parse(await gh(cwd, ["api", "GET", "/board"]));
-  if (verb === "worktrees") return { worktrees: parseWorktrees(await git(cwd, ["worktree", "list", "--porcelain"])) };
+  if (verb === "worktrees") return { worktrees: await worktreesWithReviews(cwd) };
+  if (verb === "review-run") { await runReview(cwd, n); return { ok: true }; }
+  if (verb === "review" && /^\d+$/.test(n ?? "")) return await startReview(cwd, n);
   if (verb === "unworktree") { await git(cwd, ["worktree", "remove", n]); return { ok: true }; }
   if (!/^\d+$/.test(n ?? "")) return { error: "usage: kodr-mission.mjs board|worktrees|brief|claim|move|worktree|unworktree <cwd> [N|PATH] [COLUMN|TITLE]" };
   if (verb === "worktree") return await worktree(cwd, n, col ?? "");
@@ -107,7 +201,17 @@ if (process.argv[2] === "--self-check") {
   assert.equal(branchFor(7, "Ünïcode — only"), "rinai/7-n-code-only");
   assert.equal(slug("rinai/246-agents-tab"), "rinai-246-agents-tab");
   assert.deepEqual(parseWorktrees("worktree C:/r\nHEAD 1\nbranch refs/heads/main\n\nworktree C:/w/r/rinai-12-x\nHEAD 2\nbranch refs/heads/rinai/12-x\n\nworktree C:/d\nHEAD 3\ndetached\n"),
-    [{ n: 12, branch: "rinai/12-x", path: "C:/w/r/rinai-12-x" }]);
+    [{ n: 12, branch: "rinai/12-x", path: "C:/w/r/rinai-12-x", head: "2" }]);
+  // review states as the card sees them
+  const up = () => true, gone = () => false;
+  assert.equal(reviewState(null, "a", up), null);
+  assert.equal(reviewState({ state: "running", pid: 1 }, "a", up).state, "running");
+  assert.equal(reviewState({ state: "running", pid: 1 }, "a", gone).state, "error");
+  const done = { state: "done", head: "a", findings: [{ level: "minor" }, { level: "blocker" }, { level: "major" }] };
+  assert.deepEqual([reviewState(done, "a", up).fix, reviewState(done, "a", up).stale], [2, false]);
+  assert.equal(reviewState(done, "b", up).stale, true);
+  assert.equal(reviewState({ state: "done", head: "a", findings: [{ level: "minor" }] }, "a", up).fix, 0);
+  assert.match(reviewPrompt(7, "origin/main"), /gh rinai brief 7[\s\S]*git diff origin\/main\.\.\.HEAD/);
   console.log("mission: ok");
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main(process.argv.slice(2))

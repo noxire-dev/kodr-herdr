@@ -46,14 +46,22 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   opacity 0. Scrolled up (wheel `away` > 0) the chat stops following and shows Jump to latest; sending follows again.
   NOT SEEN: the self-driven fade and Jump to latest (the person was using the window; no wheel from the agent).
 
-## Next (approved 2026-11-21: "go ahead")
-Review before merge, Shepherdr's next piece. Run `kickoff` first: read how shepherdr (github.com/eliasstravik/shepherdr) does
-review, then write the brief. Starting shape:
-- A card with a worktree gets "Review": a fresh Claude in that worktree, told to review `git diff origin/<default>...HEAD`
-  and report findings (YAP `say`, or a file the card reads). It never merges.
-- The card shows the review's state (running / findings / clean) and the findings themselves.
-- Merge stays the user's click, and only after a review. Moving the card to Done is a separate, explicit step.
-Done when: Review on a scratch worktree with a planted bug shows that bug on the card; a clean diff shows clean; Haiku for tests.
+- Review before merge (Shepherdr's reviewer, templates/reviewer.md, adapted): a mission card with a worktree has Review.
+  `feed/kodr-mission.mjs review <wt> N` spawns itself detached (`review-run`), which runs `claude -p --json-schema` read-only
+  (dontAsk + Read/Grep/Glob/git diff|log|show|status/gh rinai brief; HC_TERMINAL_ID dropped so Kodr's hooks skip it) and writes
+  `<worktree git dir>/kodr-review.json`; `worktrees` reports it per checkout (running / done / error, stale when HEAD moved,
+  a dead pid = stopped). Card: Review, Reviewing… (pulse, elapsed), N to fix / Clean (· M minor), findings with level, file:line,
+  what, fix; Send to its Claude (hc send the blockers+majors); Review again. Board row: "review: N to fix" etc.
+  Seen: planted off-by-one → blocker on the right line (Haiku, 16s); clean branch → only a minor (data, not screenshotted);
+  #246 in mirako/issues with a demo commit → Running, 3 to fix, stale screenshots (demo worktree and branch deleted after).
+  Not exercised: Send to its Claude (no live card agent), the Clean card on screen, the board row while running.
+  `kodr-mission.open-<N>` / `kodr-mission.board` commands added (scripts and agents can open a card).
+
+## Next
+Merge, the user's click after a clean, current review: decide local merge (ff/squash into the default branch) vs push + PR
+(`gh pr create`, then merge on GitHub). Shepherdr does PR squash with a GitHub remote, ff-only without. Needs the user's call.
+Seen while testing: the issues space's plain pwsh pane offers Terminal | Chat and shows an empty chat; check kodr-pane's
+agent detection for non-Claude terminals.
 Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
 Skipped on purpose: usage meter, Herdr Zoo.
 

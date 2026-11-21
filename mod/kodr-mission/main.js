@@ -10,7 +10,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
 import { lanes, folderOf } from "./board.js";
-import { spaces, panes, agents, terminals, home, readTextFile, exec, hc, run, theme } from "herdr";
+import { spaces, panes, agents, terminals, home, readTextFile, exec, hc, run, theme, nextCommand } from "herdr";
 
 const icon = (name) => `mods/kodr-mission/${name}.svg`;
 const LABEL = "rinai.issue";
@@ -25,6 +25,11 @@ const ago = (at) => {
   const s = Math.max(0, (Date.now() - at) / 1000);
   return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
 };
+
+// A worktree's review in a card row's second line.
+const reviewLine = (r) => !r ? "worktree" : r.state === "running" ? "reviewing" : r.state === "error" ? "review failed"
+  : r.stale ? "review out of date" : r.fix ? `review: ${r.fix} to fix` : "reviewed clean";
+const LEVEL = { blocker: "blocked", major: "working", minor: "dim" };
 
 // Same folder, whichever slashes and case Herdr and git each use.
 const norm = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -51,6 +56,14 @@ export default class KodrMission extends View {
       this.tick(cx);
     });
     cx.timer.every(2000, (cx) => this.tick(cx));
+    // "kodr-mission.open-<N>" opens that card, "kodr-mission.board" goes back (keys, scripts, agents).
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand(), n = /^open-(\d+)$/.exec(c)?.[1];
+        if (n) { this.wanted = Number(n); if (this.board) { this.open(this.wanted, cx); this.wanted = null; } }
+        else if (c === "board") { this.wanted = null; this.open(null, cx); }
+      }
+    });
   }
 
   space() { return spaces().find((w) => w.active && !w.machine) ?? null; }
@@ -68,7 +81,47 @@ export default class KodrMission extends View {
       else { this.board = null; this.selected = null; }
       cx.notify();
     } else if (folder && !this.loading && Date.now() - this.at > REFRESH_MS) this.load(cx);
+    else if (this.worktrees.some((w) => w.review?.state === "running") || (this.selected != null && this.worktreeFor(this.selected))) this.loadWorktrees(cx);
     else cx.notify(); // agent status and "updated" stay current
+  }
+
+  // Only the checkouts and their reviews: cheap, so it runs every tick while a review is going or a card
+  // with a worktree is open (a new commit there makes its review stale).
+  loadWorktrees(cx) {
+    const folder = this.folder;
+    if (this.wtLoading) return;
+    this.wtLoading = true;
+    cx.spawn(async (cx) => {
+      try { const wt = await this.feed("worktrees", folder); if (folder === this.folder) this.worktrees = wt.worktrees; } catch {}
+      this.wtLoading = false;
+      cx.notify();
+    });
+  }
+
+  // A read-only Claude on the branch's diff (feed/kodr-mission.mjs review); the card shows what it finds.
+  review(wt, cx) {
+    if (this.busy) return;
+    this.busy = "review"; this.note = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try { await this.feed("review", wt.path, String(wt.n)); wt.review = { state: "running", at: Date.now() }; this.loadWorktrees(cx); }
+      catch (e) { this.note = `Didn't start the review: ${String(e?.message ?? e)}`; }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  // The findings to fix, typed into the card's own Claude.
+  sendFindings(agent, wt, cx) {
+    const fix = wt.review.findings.filter((f) => f.level !== "minor");
+    const text = [`A review of this branch found ${fix.length} thing${fix.length === 1 ? "" : "s"} to fix before it merges:`,
+      ...fix.map((f, i) => `${i + 1}. [${f.level}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.what} Fix: ${f.fix}`),
+      "Fix them, commit, and say when it's ready for another review."].join("\n");
+    cx.spawn(async (cx) => {
+      try { await hc(["send", agent.terminal, text]); this.note = null; }
+      catch (e) { this.note = `Didn't reach its Claude: ${String(e?.message ?? e)}`; }
+      cx.notify();
+    });
   }
 
   async feed(...args) {
@@ -89,6 +142,8 @@ export default class KodrMission extends View {
         if (folder !== this.folder) return;
         if (board.repo !== this.board?.repo) { this.selected = null; this.briefs.clear(); }
         this.board = board; this.worktrees = wt.worktrees; this.error = null;
+        // A card asked for by command before its board arrived opens now.
+        if (this.wanted != null) { this.open(this.wanted, cx); this.wanted = null; }
       } catch (e) {
         if (folder !== this.folder) return;
         this.board = null; this.selected = null;
@@ -223,7 +278,7 @@ export default class KodrMission extends View {
     const agent = this.agentFor(c.number);
     const pr = c.pulls?.find((p) => p.state === "open");
     const second = agent ? STATUS[agent.status] : [c.assignees?.length ? c.assignees.map((a) => `@${a}`).join(" ") : null,
-      pr ? `PR #${pr.number}${pr.checks === "failure" ? " failing" : ""}` : null, this.worktreeFor(c.number) ? "worktree" : null,
+      pr ? `PR #${pr.number}${pr.checks === "failure" ? " failing" : ""}` : null, this.worktreeFor(c.number) ? reviewLine(this.worktreeFor(c.number).review) : null,
       this.board.cycle?.open?.includes(c.number) ? "cycle" : null].filter(Boolean).join(" · ");
     return h_flex().id(`m${c.number}`).mx(6).px(8).py(6).gap(10).items_start().rounded(5).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(c.number, cx))
@@ -234,6 +289,41 @@ export default class KodrMission extends View {
         .when(Boolean(second), (el) => el.child(div().truncate().text_size(11.5).text_color(agent?.status === "blocked" ? t.blocked : t.dim).child(second))))
       .when(Boolean(PRIORITY[c.priority]), (el) => el.child(div().pt(1).flex_none().text_size(11).text_color(t[PRIORITY[c.priority]]).child(c.priority)))
       .when(c.waiting, (el) => el.child(div().pt(1).flex_none().text_size(11).text_color(t.accent).child("you")));
+  }
+
+  // Review before merge: start it, watch it run, read what it found. Merging stays yours.
+  reviewView(t, wt, agent) {
+    const r = wt.review, running = r?.state === "running";
+    const mins = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
+    const again = this.button("m-review", this.busy === "review" ? "Starting…" : r ? "Review again" : "Review", t, r ? "plain" : "primary",
+      (cx) => this.review(wt, cx), Boolean(this.busy) || running);
+    const head = h_flex().gap(8).items_center();
+    const box = v_flex().mt(4).gap(8).px(12).py(10).rounded(4).border_1().border_color(t.border).bg(t.chrome);
+    if (!r) return box.child(head.child(div().flex_1().text_size(12.5).text_color(t.foreground).child("Review before merge")).child(again))
+      .child(div().text_size(11.5).text_color(t.dim).child("A read-only Claude reads this branch's diff against the default branch and the brief, then lists what to fix. It never edits or merges."));
+    if (running) return box.child(head
+      .child(div().size(8).rounded(4).bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1200 }))
+      .child(div().flex_1().text_size(12.5).text_color(t.foreground).child(`Reviewing… ${mins(Date.now() - r.at)}`)))
+      .child(div().text_size(11.5).text_color(t.dim).child("Usually a minute or two. You can leave this card; it keeps going."));
+    if (r.state === "error") return box.child(head.child(div().flex_1().text_size(12.5).text_color(t.blocked).child("The review failed")).child(again))
+      .child(div().text_size(11.5).text_color(t.muted).child(r.error));
+    const fix = r.findings.filter((f) => f.level !== "minor"), minor = r.findings.length - fix.length;
+    const title = fix.length ? `${fix.length} to fix${minor ? ` · ${minor} minor` : ""}` : minor ? `Clean · ${minor} minor` : "Clean";
+    return box
+      .child(head.child(div().flex_1().text_size(12.5).font_medium().text_color(fix.length ? t.blocked : t.done).child(title))
+        .when(fix.length > 0 && Boolean(agent), (el) => el.child(this.button("m-send", "Send to its Claude", t, "primary", (cx) => this.sendFindings(agent, wt, cx))))
+        .child(again))
+      .when(Boolean(r.summary), (el) => el.child(div().text_size(12).text_color(t.muted).child(r.summary)))
+      .when(r.stale, (el) => el.child(div().text_size(11.5).text_color(t.working).child(`Reviewed ${r.head?.slice(0, 7)}; the branch has moved on since. Review again before merging.`)))
+      .when(Boolean(r.dirty), (el) => el.child(div().text_size(11.5).text_color(t.dim).child("It had uncommitted changes; only commits are reviewed.")))
+      .children(r.findings.map((f, i) => v_flex().id(`rf${i}`).gap(3).pt(8).border_t(1).border_color(t.border)
+        .child(h_flex().gap(8).items_center()
+          .child(div().px(5).h(17).flex().flex_none().items_center().rounded(3).border_1().border_color(t[LEVEL[f.level]] ?? t.dim)
+            .text_size(10.5).text_color(t[LEVEL[f.level]] ?? t.dim).child(f.level))
+          .child(div().flex_1().min_w(0).truncate().font_family("monospace").text_size(11.5).text_color(t.muted).child(`${f.file}${f.line ? `:${f.line}` : ""}`)))
+        .child(div().text_size(12.5).text_color(t.foreground).child(f.what))
+        .child(div().text_size(12).text_color(t.dim).child(`Fix: ${f.fix}`))))
+      .child(div().pt(2).text_size(11).text_color(t.dim).child(`${r.base ? `Against ${r.base} · ` : ""}${mins(r.ms ?? 0)}${r.cost ? ` · $${r.cost.toFixed(2)}` : ""}`));
   }
 
   message(t, text, color = t.dim) {
@@ -305,6 +395,7 @@ export default class KodrMission extends View {
             Boolean(this.busy) || Boolean(agent) || same(this.folder, wt.path)))))
         .when(Boolean(wt) && (Boolean(agent) || same(this.folder, wt.path)), (el) => el.child(div().text_size(11.5).text_color(t.dim)
           .child(agent ? "Remove it once its Claude is closed." : "You're in it: remove it from the repo's space.")))
+        .when(Boolean(wt), (el) => el.child(this.reviewView(t, wt, agent)))
         .child(h_flex().pt(2).gap(2).flex_wrap().items_center()
           .children(COLUMNS.map(([k, label]) => div().id(`mv-${k}`).px(7).h(24).flex().items_center().rounded(4).text_size(11.5)
             .when(k === card.column, (el) => el.bg(t.selected).text_color(t.foreground))
