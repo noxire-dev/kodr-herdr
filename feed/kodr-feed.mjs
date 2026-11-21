@@ -267,18 +267,32 @@ export function feed(t) {
 
   if (tasks.size) todos = [...tasks.values()].filter((x) => x.status !== "deleted");
   const latest = turns.at(-1) ?? null;
-  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode: mode(t), reviewed, latest, todos, rows: rows.slice(-MAX_ROWS) };
+  const { mode, live } = screen(t);
+  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, reviewed, latest, todos, rows: rows.slice(-MAX_ROWS) };
 }
 
 // The permission mode Claude's status line shows right now (Shift+Tab cycles it); null while a
 // dialog covers the status line.
 const MODES = [[/bypass permissions on/i, "bypass"], [/accept edits on/i, "acceptEdits"], [/plan mode on/i, "plan"], [/auto mode on/i, "auto"], [/manual mode on/i, "manual"]];
-function mode(t) {
+// Claude's screen: the mode from its status line, and while it works, the spinner line ("✻ Architecting… (1m 1s · …)")
+// with the block it is on (its "●" line and what follows, up to the spinner), so the chat says what the terminal says.
+export function readScreen(text) {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const tail = lines.slice(-4).join("\n");
+  const mode = MODES.find(([re]) => re.test(tail))?.[1] ?? null;
+  const rules = lines.map((l, i) => (/^─{10,}/.test(l.trim()) ? i : -1)).filter((i) => i >= 0);
+  const above = lines.slice(0, rules.length >= 2 ? rules.at(-2) : lines.length);
+  const spinAt = above.findLastIndex((l) => /^\S\s+\S.*…/.test(l) && !/^[●⎿❯]/.test(l));
+  if (spinAt === -1) return { mode, live: null };
+  const blockAt = above.slice(0, spinAt).findLastIndex((l) => l.startsWith("●"));
+  const now = blockAt === -1 ? "" : above.slice(blockAt, spinAt).join(" ").replace(/^●\s*/, "").replace(/\s+/g, " ").trim();
+  return { mode, live: { spin: above[spinAt].replace(/^\S\s+/, "").trim(), now: now.slice(0, 300) } };
+}
+
+function screen(t) {
   const hc = readJson(path.join(os.homedir(), ".kodr-herdr", "config.json"), {}).hc ?? process.env.KODR_HC ?? "hc";
-  try {
-    const screen = execFileSync(hc, ["read", t], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").slice(-4).join("\n");
-    return MODES.find(([re]) => re.test(screen))?.[1] ?? null;
-  } catch { return null; }
+  try { return readScreen(execFileSync(hc, ["read", t], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
+  catch { return { mode: null, live: null }; }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -294,6 +308,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     assert.deepEqual(yapMessages(ctx).map((m) => [m.type, m.from, m.sender, m.id ?? m.re ?? m.note ?? null, m.text]), [
       ["say", "@yap", "yap", "1a2b3c4d", "merged\nsecond line"], ["question", "@math", "math", "9f8e7d6c", "which file?"], ["note", "the user", null, "6", "hi"]]);
     assert.deepEqual(yapMessages("Other agents are working here"), []);
+    // The terminal right now: its spinner line and the block Claude is on, above the input box.
+    const R = "─".repeat(40);
+    const scr = ["● Earlier reply.", "", "● Claim chat mod and capture this terminal's screen", "  ⎿  $ yap doing \"Chat overhaul\"", "     >/dev/null",
+      "", "✻ Architecting… (1m 1s · ↓ 5.1k tokens · thought for 18s)", "", R, "❯ ", R, "  ⏵⏵ bypass permissions on (shift+tab to cycle)"].join("\n");
+    assert.deepEqual(readScreen(scr), { mode: "bypass", live: { spin: "Architecting… (1m 1s · ↓ 5.1k tokens · thought for 18s)",
+      now: "Claim chat mod and capture this terminal's screen ⎿ $ yap doing \"Chat overhaul\" >/dev/null" } });
+    assert.deepEqual(readScreen(["● Done.", "", R, "❯ ", R, "  ⏵⏵ accept edits on"].join("\n")), { mode: "acceptEdits", live: null });
     const said = yapSay({ name: "Bash", id: "x", input: { command: `yap say --question --re ab12 @auth "can I take \\"login\\"?"` } });
     assert.deepEqual([said.type, said.re, said.to, said.text], ["question", "ab12", "@auth", 'can I take "login"?']);
     assert.equal(yapSay({ name: "Bash", input: { command: "yappy say hi" } }), null);

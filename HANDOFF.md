@@ -74,6 +74,12 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   squash-merged #43 and GitHub closed #42. Test branch deleted. NOT seen on screen: the merge box (the person was using
   the window); check it next time Herdr is free.
 
+- Terminal and chat showed different sessions: a Claude a tool starts inside a Kodr terminal (`claude -p`, an agent's
+  "scratch run on Haiku", our own reviewer before HC_TERMINAL_ID was dropped) inherits HC_TERMINAL_ID, and its SessionStart
+  hook took the terminal over. The hook now exits for CLAUDE_CODE_ENTRYPOINT=sdk* (interactive is `cli`); check
+  `hooks/kodr-hook.check.mjs`. t1s and t1t were repointed by hand. The feed also reads the terminal screen now
+  (`readScreen`: mode + `live` {spin, now}) for the chat's coming live line.
+
 ## Next
 1. Screenshot the merge box states (Open PR, Push to PR, Squash and merge, Merged) on an issues-scratch card.
 2. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
