@@ -55,7 +55,7 @@ fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(global 
 // Bypass is offered in the mode menu (the Shift+Tab cycle) but never the default.
 const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/"), "--allow-dangerously-skip-permissions"];
 fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/"), hc: hc.replace(/\\/g, "/"), launch }, null, 2));
-for (const mod of ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-preview"]) {
+for (const mod of ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-preview", "kodr-agents"]) {
   const to = path.join(app, "mods", mod);
   fs.rmSync(to, { recursive: true, force: true });
   fs.cpSync(path.join(root, "mod", mod), to, { recursive: true });

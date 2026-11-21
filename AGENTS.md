@@ -12,7 +12,7 @@ Not tasks, web app, voice or autopilot.
 - `hooks/kodr-hook.mjs`: Claude hooks, loaded only via `claude --settings ~/.kodr-herdr/claude-settings.json`
   (never the user's ~/.claude/settings.json). `kodr-verify.mjs` runs checks detached.
 - `feed/kodr-feed.mjs`: transcript tail → chat rows (the chat mod execs it).
-- `mod/kodr-chat`, `mod/kodr-pane` (pane header with the switch), `mod/kodr-review`.
+- `mod/kodr-chat`, `mod/kodr-pane` (pane header with the switch), `mod/kodr-agents` (herdr's agents list + each agent's stage; re-copy when herdr updates `agents`), `mod/kodr-review`.
 - `lib/`: checkpoint, verify, per-terminal state in `~/.kodr-herdr/t/<terminal>/` (see lib/store.mjs).
 - `herdr/`: the Zed-style theme and the `kodr` layout (the person's `main` layout is never edited).
 
@@ -27,7 +27,7 @@ repo settings with `node feed/kodr-mission.mjs settings <clone> '{...}'` and put
 in the person's tabs, and close it after: they may be typing there.
 
 ## Checks
-`node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, and `herdr-app check mod/<name>` for each mod.
+`node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node feed/kodr-stages.mjs --self-check`, and `herdr-app check mod/<name>` for each mod.
 
 ## Surfaces a change must hit
 Windows and macOS paths; the terminal and chat views of the same session; herdr's Agents list (a

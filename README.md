@@ -28,6 +28,9 @@ review queue. Node only; Windows and macOS.
   `Ctrl+F` finds in the chat: hits marked in the text, "2 of 5", Enter / ↑ the older hit, Shift+Enter / ↓ the newer, Esc
   closes; the current hit opens its turn and scrolls into view. From a script: `kodr-chat.find:<terminal>:<query>`,
   `find-next:<terminal>`, `find-prev:<terminal>`, `find-close:<terminal>`.
+- The kodr layout's Agents list (`mod/kodr-agents`, herdr's own list copied) puts each agent's stage under its row:
+  the task Claude has in progress, else its `yap doing` line, with how far through its task list it is ("Adding the
+  stage line 2/5"). Agents with neither keep herdr's one-line row. Data: `feed/kodr-stages.mjs`.
 - Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).
