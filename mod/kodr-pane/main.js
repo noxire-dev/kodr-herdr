@@ -59,13 +59,12 @@ export default class KodrPane extends View {
           else run("tab.new", { name: "Review", mod: "kodr-review" });
           continue;
         }
-        // "kodr-pane.mission": the Mission tab (opened if needed). Every header copy gets the key: one acts.
+        // "kodr-pane.mission": Mission in the side panel. Every header copy gets the key: one acts.
         if (c === "mission") {
           if (Date.now() - lastMission < 1000) continue;
           lastMission = Date.now();
-          const tab = panes().find((x) => x.mod === "kodr-mission")?.tab;
-          if (tab) run("tab.select", { id: tab });
-          else run("tab.new", { name: "Mission", mod: "kodr-mission" });
+          run("layout.select", { stack: "panel-body", child: "mission" });
+          run("layout.show", { id: "panel" });
           continue;
         }
         // A copy that just appeared (the swap's new pane) mustn't swap straight back.
@@ -195,7 +194,7 @@ export default class KodrPane extends View {
     const chat = p.mod === CHAT;
     const agent = chat ? agentOf(p.pane) : null;
     const prog = agent?.program ?? p.program;
-    const name = chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : p.mod === "kodr-mission" ? "Mission" : ((prog?.agent || prog?.shell) && prog.name) || (agent?.title ?? p.title) || prog?.name || "shell";
+    const name = chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : ((prog?.agent || prog?.shell) && prog.name) || (agent?.title ?? p.title) || prog?.name || "shell";
     const st = agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
     const cwd = agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
     const pic = icon(prog, 14, t.dim);

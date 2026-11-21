@@ -1,26 +1,29 @@
-// Mission control: the Rinai board (rinai.dev, over GitHub issues) for the shown space's repository,
-// with the Claude working on each card. Left, the cards that need attention, in order: waiting on
-// you, the cycle, blocked, ongoing, in review, todo (future folded, done counted). Right, the picked
-// card: its agent (Go to) or Start (claims it, then a Claude in a new tab told to read the brief with
-// gh rinai brief N), Move, the brief. An agent is tied to its card by a terminal label set at Start
-// (rinai.issue = owner/repo#N); Rinai itself only records the claim (assignee + Ongoing).
-// Data: feed/kodr-mission.mjs (gh rinai). Opened by kodr-pane.mission (Ctrl+Shift+G).
+// Mission control, in the kodr layout's side panel beside Files and Changes (the Mission button in the
+// tab bar, or Ctrl+Shift+G): the Rinai board (rinai.dev, over GitHub issues) of the shown space's
+// repository, grouped by column, each card with the Claude working on it. A filter and chips (All,
+// Cycle, Waiting on you, Mine) narrow it. A card opens in the panel: its agent (Go to) or Start
+// (claims it, then a Claude in a new tab told to read the brief with gh rinai brief N), Move, the
+// brief. An agent is tied to its card by a terminal label set at Start (rinai.issue = owner/repo#N);
+// Rinai itself only records the claim (assignee + Ongoing).
+// Data: feed/kodr-mission.mjs (gh rinai); grouping and the space's real folder: board.js.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView } from "gpui-base";
-import { sections } from "./sections.js";
-import { spaces, agents, terminals, home, readTextFile, exec, hc, run, theme } from "herdr";
+import { v_flex, h_flex, TextView, InputState, Input } from "gpui-base";
+import { lanes, folderOf } from "./board.js";
+import { spaces, panes, agents, terminals, home, readTextFile, exec, hc, run, theme } from "herdr";
 
 const icon = (name) => `mods/kodr-mission/${name}.svg`;
 const LABEL = "rinai.issue";
-const COLUMNS = [["ongoing", "Ongoing"], ["in-review", "In review"], ["blocked", "Blocked"], ["todo", "Todo"], ["future", "Future"], ["done", "Done"]];
+const COLUMNS = [["todo", "Todo"], ["ongoing", "Ongoing"], ["in-review", "In review"], ["blocked", "Blocked"], ["future", "Future"], ["done", "Done"]];
 const COLUMN = Object.fromEntries(COLUMNS);
+const ORDER = ["blocked", "ongoing", "in-review", "todo", "future", "done"]; // attention first
+const FILTERS = [["all", "All"], ["cycle", "Cycle"], ["waiting", "Waiting on you"], ["mine", "Mine"]];
 const PRIORITY = { urgent: "blocked", high: "working" };
+const STATUS = { working: "Claude working", blocked: "Claude needs you", done: "Claude finished", idle: "Claude idle" };
 const REFRESH_MS = 60_000;
 const ago = (at) => {
   const s = Math.max(0, (Date.now() - at) / 1000);
   return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
 };
-const norm = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
 export default class KodrMission extends View {
   init(_props, cx) {
@@ -29,11 +32,14 @@ export default class KodrMission extends View {
     this.error = null;
     this.loading = false;
     this.at = 0;
-    this.selected = null; // issue number
+    this.selected = null; // the open card's number
     this.briefs = new Map(); // number → brief text | {error}
-    this.futureOpen = false;
+    this.filter = "all";
+    this.closed = new Set(["future", "done"]); // folded groups
     this.busy = null; // "start" | "move:<col>" while it runs
     this.note = null; // the last action's failure
+    this.query = InputState.new({ placeholder: "Filter cards" });
+    this.query.on("change", (_e, cx) => cx.notify());
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${home()}/.kodr-herdr/config.json`).catch(() => null)) ?? "null");
       this.tick(cx);
@@ -46,14 +52,14 @@ export default class KodrMission extends View {
   // Follow the shown space; reread its board every minute.
   tick(cx) {
     if (!this.config) return;
-    const folder = this.space()?.folder || null;
+    const folder = folderOf(this.space(), panes());
     if (folder !== this.folder) {
       this.folder = folder;
       this.board = null; this.error = null; this.selected = null; this.briefs.clear(); this.note = null;
       if (folder) this.load(cx);
       cx.notify();
     } else if (folder && !this.loading && Date.now() - this.at > REFRESH_MS) this.load(cx);
-    else cx.notify(); // agent dots and "updated" stay current
+    else cx.notify(); // agent status and "updated" stay current
   }
 
   async feed(...args) {
@@ -83,10 +89,10 @@ export default class KodrMission extends View {
     });
   }
 
-  select(n, cx) {
+  open(n, cx) {
     this.selected = n;
     this.note = null;
-    if (!this.briefs.has(n)) {
+    if (n !== null && !(this.briefs.get(n) && !this.briefs.get(n).error)) {
       const folder = this.folder;
       this.briefs.set(n, null);
       cx.spawn(async (cx) => {
@@ -103,7 +109,8 @@ export default class KodrMission extends View {
     const key = `${this.board?.repo}#${n}`;
     const term = terminals().find((x) => x.state === "live" && x.labels?.[LABEL] === key);
     if (!term) return null;
-    return { terminal: term.address, status: agents().find((a) => a.address === term.address)?.status ?? "idle", tab: agents().find((a) => a.address === term.address)?.tab_name };
+    const a = agents().find((x) => x.address === term.address);
+    return { terminal: term.address, status: a?.status ?? "idle" };
   }
 
   // Claim it, then a Claude in a new tab here on the card, labelled with it.
@@ -141,8 +148,19 @@ export default class KodrMission extends View {
     });
   }
 
+  openOnWeb(card) {
+    exec("explorer", [`https://rinai.dev/${this.board.repo}/issues/${card.number}`]).catch(() => {});
+  }
+
+  iconButton(id, name, t, onClick, disabled = false) {
+    return div().id(id).size(26).flex().flex_none().items_center().justify_center().rounded(4)
+      .text_color(disabled ? t.dim : t.muted)
+      .when(!disabled, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => onClick(cx)))
+      .child(svg(icon(name)).size(14));
+  }
+
   button(id, label, t, kind, onClick, disabled = false) {
-    return div().id(id).px(10).h(26).flex().flex_none().items_center().rounded(4).text_size(12)
+    return div().id(id).px(10).h(28).flex().flex_none().items_center().justify_center().rounded(4).text_size(12.5)
       .when(disabled, (el) => el.border_1().border_color(t.border).text_color(t.dim))
       .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => onClick(cx))
         .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground))
@@ -150,93 +168,119 @@ export default class KodrMission extends View {
       .child(label);
   }
 
-  // An agent's status: filled for working/blocked/done, a ring for idle, nothing without one.
-  dot(t, status) {
-    const d = div().size(7).flex_none().rounded(4);
-    if (!status) return d;
-    return status === "idle" ? d.border_1().border_color(t.dim) : d.bg(t[status] ?? t.dim);
+  // A card's mark: its agent's status when one is on it (filled; a ring when idle), else its column's.
+  mark(t, card, agent) {
+    const d = div().size(8).flex_none().rounded(4);
+    if (agent) return agent.status === "idle" ? d.border_1().border_color(t.muted) : d.bg(t[agent.status] ?? t.dim);
+    const color = { blocked: t.blocked, ongoing: t.working, "in-review": t.accent, done: t.done }[card.column];
+    return color ? d.border_1().border_color(color) : d.border_1().border_color(t.dim);
   }
 
-  entry(c, t) {
+  row(c, t) {
     const agent = this.agentFor(c.number);
-    const on = this.selected === c.number;
     const pr = c.pulls?.find((p) => p.state === "open");
-    return h_flex().id(`m${c.number}`).h(30).px(12).gap(8).items_center().cursor_pointer()
-      .when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => this.select(c.number, cx))
-      .child(this.dot(t, agent?.status))
-      .child(div().w(34).flex_none().text_size(11.5).text_color(t.dim).child(`#${c.number}`))
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(c.title))
-      .when(Boolean(PRIORITY[c.priority]), (el) => el.child(div().flex_none().text_size(11).text_color(t[PRIORITY[c.priority]]).child(c.priority)))
-      .when(Boolean(pr), (el) => el.child(div().flex_none().text_size(11).text_color(pr.checks === "failure" ? t.blocked : t.dim).child("PR")));
+    const second = agent ? STATUS[agent.status] : [c.assignees?.length ? c.assignees.map((a) => `@${a}`).join(" ") : null,
+      pr ? `PR #${pr.number}${pr.checks === "failure" ? " failing" : ""}` : null, this.board.cycle?.open?.includes(c.number) ? "cycle" : null].filter(Boolean).join(" · ");
+    return h_flex().id(`m${c.number}`).mx(6).px(8).py(6).gap(10).items_start().rounded(5).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(c.number, cx))
+      .child(div().pt(5).flex_none().child(this.mark(t, c, agent)))
+      .child(div().w(38).pt(1).flex_none().font_family("monospace").text_size(11.5).text_color(t.dim).child(`#${c.number}`))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().truncate().text_size(13).text_color(c.column === "done" ? t.muted : t.foreground).child(c.title))
+        .when(Boolean(second), (el) => el.child(div().truncate().text_size(11.5).text_color(agent?.status === "blocked" ? t.blocked : t.dim).child(second))))
+      .when(Boolean(PRIORITY[c.priority]), (el) => el.child(div().pt(1).flex_none().text_size(11).text_color(t[PRIORITY[c.priority]]).child(c.priority)))
+      .when(c.waiting, (el) => el.child(div().pt(1).flex_none().text_size(11).text_color(t.accent).child("you")));
   }
 
-  list(t) {
-    const head = (label, n) => h_flex().px(12).pt(12).pb(4).gap(6).text_size(11).font_semibold().text_color(t.dim).child(label).child(div().font_normal().child(String(n)));
-    if (!this.folder) return div().p(12).text_size(12).text_color(t.dim).child("Mission control shows the board for a space's folder on this computer.");
-    if (this.error) return v_flex().p(12).gap(8).child(div().text_size(12).text_color(t.blocked).child(this.error))
+  message(t, text, color = t.dim) {
+    return div().px(16).py(14).text_size(12.5).text_color(color).child(text);
+  }
+
+  boardView(t) {
+    if (!this.folder) return this.message(t, "Mission shows the Rinai board for the space you're in.");
+    if (this.error) return v_flex().px(16).py(14).gap(10).child(div().text_size(12.5).text_color(t.blocked).child(this.error))
       .child(h_flex().child(this.button("m-retry", "Try again", t, "plain", (cx) => this.load(cx))));
-    if (!this.board) return div().p(12).text_size(12).text_color(t.dim).child("Reading the board…");
-    const { open, future, done } = sections(this.board);
-    if (!open.length && !future.length) return div().p(12).text_size(12).text_color(t.dim)
-      .child(done ? `Nothing open on ${this.board.repo}'s board; ${done} done.` : `No issues on ${this.board.repo}'s board yet.`);
-    return v_flex()
-      .when(Boolean(this.board.truncated), (el) => el.child(div().mx(12).mt(10).text_size(11.5).text_color(t.working).child("The board was cut at GitHub's page limit; some cards are missing.")))
-      .children(open.map(([label, cards]) => v_flex().child(head(label, cards.length)).children(cards.map((c) => this.entry(c, t)))))
-      .when(future.length > 0, (el) => el.child(h_flex().id("m-future").px(12).pt(12).pb(4).gap(6).cursor_pointer().text_size(11).font_semibold().text_color(t.dim)
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { this.futureOpen = !this.futureOpen; cx.notify(); })
-        .child(svg(icon(this.futureOpen ? "chevron-down" : "chevron-right")).size(11)).child("Future").child(div().font_normal().child(String(future.length)))))
-      .when(this.futureOpen, (el) => el.children(future.map((c) => this.entry(c, t))))
-      .when(done > 0, (el) => el.child(div().px(12).pt(12).pb(10).text_size(11).text_color(t.dim).child(`${done} done`)));
+    if (!this.board) return this.message(t, "Reading the board…");
+    const { lanes: groups, counts, total } = lanes(this.board, { filter: this.filter, query: this.query.value(), extra: true });
+    const shown = ORDER.map((k) => groups.find((g) => g.key === k)).filter((g) => g.cards.length);
+    const chips = h_flex().px(12).pb(8).gap(2).flex_wrap().children(FILTERS.map(([k, label]) => {
+      const on = this.filter === k;
+      return h_flex().id(`f-${k}`).h(25).px(7).gap(5).items_center().rounded(4).cursor_pointer().text_size(11.5)
+        .bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { this.filter = k; cx.notify(); })
+        .child(label).child(div().text_size(10.5).text_color(on ? t.accent : t.dim).child(String(counts[k])));
+    }));
+    const group = (g) => {
+      const open = !this.closed.has(g.key) || Boolean(this.query.value().trim());
+      return v_flex()
+        .child(h_flex().id(`g-${g.key}`).h(28).mx(6).px(8).gap(8).items_center().rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => { this.closed.has(g.key) ? this.closed.delete(g.key) : this.closed.add(g.key); cx.notify(); })
+          .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).text_color(t.dim))
+          .child(div().flex_1().text_size(12).text_color(t.muted).child(g.title))
+          .child(div().text_size(11.5).text_color(t.dim).child(String(g.cards.length))))
+        .when(open, (el) => el.children(g.cards.map((c) => this.row(c, t))));
+    };
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().mx(12).mb(8).h(30).flex_none().px(8).gap(8).items_center().rounded(5).border_1().border_color(t.border).bg(t.background)
+        .child(svg(icon("search")).size(14).text_color(t.dim))
+        .child(Input.new(this.query).flex_1().h_full().text_size(12.5)))
+      .child(chips)
+      .when(Boolean(this.board.truncated), (el) => el.child(div().px(16).pb(6).text_size(11.5).text_color(t.working).child("The board was cut at GitHub's page limit; some cards are missing.")))
+      .child(v_flex().id("m-list").flex_1().min_h(0).pb(8).overflow_y_scrollbar()
+        .children(shown.map(group))
+        .when(!shown.length, (el) => el.child(this.message(t, total === 0 ? `No issues on ${this.board.repo}'s board yet.`
+          : this.query.value().trim() ? "No cards match." : this.filter === "waiting" ? "Nothing is waiting on you." : this.filter === "mine" ? "Nothing is assigned to you."
+          : this.filter === "cycle" ? "Nothing is in the cycle." : "Nothing open."))));
   }
 
-  detail(t) {
-    const card = this.selected && Object.values(this.board?.columns ?? {}).flat().find((c) => c.number === this.selected);
-    if (!card) return div().flex_1().p(24).text_size(12.5).text_color(t.dim).child(this.board ? "Pick a card." : "");
+  cardView(t, card) {
     const agent = this.agentFor(card.number);
     const brief = this.briefs.get(card.number);
     const pr = card.pulls?.[0];
     const meta = [COLUMN[card.column], card.priority !== "normal" ? card.priority : null, card.assignees?.length ? card.assignees.map((a) => `@${a}`).join(" ") : "unassigned",
       pr ? `PR #${pr.number} ${pr.merged ? "merged" : pr.state}${pr.checks ? `, checks ${pr.checks}` : ""}` : null].filter(Boolean).join(" · ");
-    const STATUS = { working: "working", blocked: "needs you", done: "finished", idle: "idle" };
-    return v_flex().id("m-detail").flex_1().min_w(0).h_full().overflow_y_scrollbar()
-      .child(v_flex().px(24).pt(20).pb(12).gap(6).border_b(1).border_color(t.border)
-        .child(h_flex().gap(8).items_baseline()
-          .child(div().flex_none().text_size(13).text_color(t.dim).child(`#${card.number}`))
-          .child(div().flex_1().min_w(0).text_size(16).font_medium().child(card.title)))
-        .child(div().text_size(12).text_color(t.muted).child(meta))
-        .child(h_flex().pt(8).gap(8).items_center()
-          .when(Boolean(agent), (el) => el
-            .child(h_flex().h(26).px(10).gap(8).items_center().rounded(4).border_1().border_color(t.border)
-              .child(this.dot(t, agent.status)).child(div().text_size(12).child(`Claude ${STATUS[agent.status] ?? agent.status}`)))
-            .child(this.button("m-go", "Go to it", t, "primary", () => run("agent.focus", { terminal: agent.terminal }))))
-          .when(!agent && card.column !== "done", (el) => el.child(this.button("m-start", this.busy === "start" ? "Starting…" : "Start a Claude on it", t, "primary", (cx) => this.start(card, cx), Boolean(this.busy))))
-          .child(div().flex_1())
-          .child(this.button("m-open", "Open on rinai.dev", t, "plain", () => exec("explorer", [`https://rinai.dev/${this.board.repo}/issues/${card.number}`]).catch(() => {}))))
-        .child(h_flex().pt(4).gap(4).items_center()
-          .child(div().pr(4).text_size(11.5).text_color(t.dim).child("Move to"))
-          .children(COLUMNS.map(([k, label]) => div().id(`mv-${k}`).px(8).h(22).flex().items_center().rounded(3).text_size(11.5)
+    return v_flex().id("m-card").flex_1().min_h(0).overflow_y_scrollbar()
+      .child(v_flex().px(16).pt(4).pb(14).gap(8).border_b(1).border_color(t.border)
+        .child(div().text_size(15).font_medium().text_color(t.foreground)
+          .child(`${card.title}`))
+        .child(div().text_size(12).text_color(t.muted).child(`#${card.number} · ${meta}`))
+        .when(Boolean(agent), (el) => el.child(h_flex().pt(4).gap(8).items_center()
+          .child(h_flex().flex_1().h(28).px(10).gap(8).items_center().rounded(4).border_1().border_color(t.border)
+            .child(this.mark(t, card, agent)).child(div().text_size(12.5).text_color(agent.status === "blocked" ? t.blocked : t.foreground).child(STATUS[agent.status])))
+          .child(this.button("m-go", "Go to it", t, "primary", () => run("agent.focus", { terminal: agent.terminal })))))
+        .when(!agent && card.column !== "done", (el) => el.child(div().pt(4).child(
+          this.button("m-start", this.busy === "start" ? "Starting…" : "Start a Claude on it", t, "primary", (cx) => this.start(card, cx), Boolean(this.busy)))))
+        .child(h_flex().pt(2).gap(2).flex_wrap().items_center()
+          .children(COLUMNS.map(([k, label]) => div().id(`mv-${k}`).px(7).h(24).flex().items_center().rounded(4).text_size(11.5)
             .when(k === card.column, (el) => el.bg(t.selected).text_color(t.foreground))
             .when(k !== card.column && !this.busy, (el) => el.cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.move(card, k, cx)))
             .when(k !== card.column && Boolean(this.busy), (el) => el.text_color(t.dim))
             .child(this.busy === `move:${k}` ? "Moving…" : label))))
-        .when(Boolean(this.note), (el) => el.child(div().pt(4).text_size(12).text_color(t.blocked).child(this.note))))
-      .child(div().px(24).py(16)
-        .child(brief === null || brief === undefined ? div().text_size(12).text_color(t.dim).child("Reading the brief…")
-          : brief.error ? div().text_size(12).text_color(t.blocked).child(`Couldn't read the brief: ${brief.error}`)
+        .when(Boolean(this.note), (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.note))))
+      .child(div().px(16).py(12).text_size(12.5)
+        .child(brief === null || brief === undefined ? div().text_color(t.dim).child("Reading the brief…")
+          : brief.error ? div().text_color(t.blocked).child(`Couldn't read the brief: ${brief.error}`)
           : TextView.markdown(`mb${card.number}`, brief).selectable()));
   }
 
   render() {
     const t = theme();
-    return h_flex().id("kodr-mission").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
-      .child(v_flex().w(380).h_full().flex_none().min_h(0).bg(t.chrome).border_r(1).border_color(t.border)
-        .child(h_flex().h(40).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
-          .child(div().flex_none().font_medium().child("Mission"))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.board?.repo ?? ""))
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(this.loading ? "Refreshing…" : this.at ? `updated ${ago(this.at)}` : ""))
-          .child(this.button("m-refresh", "Refresh", t, "plain", (cx) => this.load(cx), this.loading || !this.folder)))
-        .child(v_flex().id("mission-list").flex_1().min_h(0).overflow_y_scrollbar().child(this.list(t))))
-      .child(this.detail(t));
+    const card = this.selected !== null && Object.values(this.board?.columns ?? {}).flat().find((c) => c.number === this.selected);
+    const head = card
+      ? h_flex().h(42).flex_none().px(8).gap(6).items_center()
+        .child(h_flex().id("m-back").h(26).px(6).gap(4).items_center().rounded(4).cursor_pointer().text_size(12.5).text_color(t.muted)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.open(null, cx))
+          .child(svg(icon("chevron-left")).size(14)).child("Board"))
+        .child(div().flex_1())
+        .child(this.iconButton("m-web", "external", t, () => this.openOnWeb(card)))
+      : h_flex().h(42).flex_none().pl(16).pr(8).gap(8).items_center()
+        .child(div().flex_none().text_size(13).font_medium().text_color(t.foreground).child("Mission"))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(this.board?.repo ?? ""))
+        .child(this.iconButton("m-refresh", "refresh", t, (cx) => this.load(cx), this.loading || !this.folder));
+    return v_flex().id("kodr-mission").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+      .child(head)
+      .child(card ? this.cardView(t, card) : this.boardView(t))
+      .when(!card && Boolean(this.folder), (el) => el.child(h_flex().h(26).flex_none().px(16).items_center().border_t(1).border_color(t.border)
+        .text_size(11).text_color(t.dim).child(this.loading ? "Refreshing…" : this.board ? `${Object.values(this.board.columns).flat().length} cards · updated ${ago(this.at)}` : "")));
   }
 }

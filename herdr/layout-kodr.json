@@ -79,7 +79,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "tabs"
+            "mod": "kodr-tabs"
           },
           "size": {
             "px": 42
@@ -140,13 +140,20 @@
                       "content": {
                         "mod": "changes"
                       }
+                    },
+                    {
+                      "id": "mission",
+                      "type": "block",
+                      "content": {
+                        "mod": "kodr-mission"
+                      }
                     }
                   ],
                   "active": "files"
                 }
               ],
               "size": {
-                "px": 368
+                "px": 420
               },
               "min": 280,
               "max": 900,

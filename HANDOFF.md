@@ -23,11 +23,13 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   space's folder first, filter, Enter resumes with config.launch + `--resume` in the folder's space (or a new space), an open one
   goes to its tab, a gone folder can't be picked, one written in the last 2 minutes warns it may be open elsewhere.
 
-- Mission control (Ctrl+Shift+G, `kodr-pane.mission`): `mod/kodr-mission` tab, the Rinai board of the shown space's repo
-  via `feed/kodr-mission.mjs` (`gh rinai api GET /board`, one read; brief, claim, move). Sections in `sections.js`
-  (check: `node mod/kodr-mission/sections.check.mjs`). Start = claim + a Claude tab told to run `gh rinai brief N`, labelled
-  `rinai.issue=owner/repo#N`, which is how a card shows its agent's live status. Design agreed with the Rinai agent (867fb275):
-  rinai.dev has no per-card agent record (no-DB rule); the cross-tool signal is the agent's `yap doing "#N ..."`.
+- Mission control: a panel in the kodr layout's side stack (`panel-body` > `mission`), Shepherdr-style, opened by the Mission
+  button in `mod/kodr-tabs` (herdr's `tabs` copied + that button; re-copy when herdr updates `tabs`) or Ctrl+Shift+G
+  (`kodr-pane.mission`). `mod/kodr-mission`: the Rinai board of the shown space's repo, grouped Blocked/Ongoing/In review/Todo
+  (Future, Done folded), filter + chips (All, Cycle, Waiting on you, Mine); a card opens in the panel with Start / Go to, Move,
+  the brief. Repo folder = first pane's live cwd in the space (`board.js` folderOf; space.folder and terminal cwd are where
+  things started). Check: `node mod/kodr-mission/board.check.mjs`. Data `feed/kodr-mission.mjs` (`gh rinai api GET /board`).
+  Start = claim + a Claude tab told to run `gh rinai brief N`, labelled `rinai.issue=owner/repo#N` for the card's live status.
   Not exercised: Start's claim and Move against the real board (they write to GitHub); the labelled-agent half was.
 
 ## Next
