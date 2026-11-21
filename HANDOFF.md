@@ -90,6 +90,15 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   Don't open temp tabs on the person's screen to screenshot: they typed into one that was then closed.
 
 ## Next
+Gaps against shepherdr, in Kodr's scope, ranked (2026-11-21, agreed order 1 → 3+4 → 5):
+1. Images in chat: Read/Deft screenshots show as pictures (the feed blanks tool_result base64; save them to herdr's
+   data folder like pasted images, `image()` draws only from there).
+2. Find in chat (Ctrl+F).
+3. After merge: remove the card's worktree and branch (shepherdr keeps them only with unmerged work).
+4. Worktree setup command before the card's Claude starts (`npm ci`), per repo.
+5. Review rounds: after Send to its Claude and its next turn, re-review on its own until clean.
+6. Card progress (shepherdr: pie %, minutes left). 7. Accept command after Done. 8. Notify per space.
+Out of scope by AGENTS.md: assistant/tasks-from-chat, autopilot, automations, voice, web/phone app, secrets, artifacts.
 1. Screenshot the merge box states (Open PR, Push to PR, Squash and merge, Merged) on an issues-scratch card.
 2. Parked from Herdr Zoo: live sub-agent cards, queued rows (Send now / Cancel), in-chat search.
 3. The issues space's plain pwsh pane offers Terminal | Chat and shows an empty chat (kodr-pane's agent detection).
