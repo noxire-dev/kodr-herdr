@@ -96,8 +96,8 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   `node feed/kodr-yap.mjs --self-check` (fake daemon + none). Seen live on this repo. Also fixed: kodr-yap sent `.` as cwd
   (the daemon resolved it in its own folder) and `process.exit` after fetch crashed on Windows (libuv UV_HANDLE_CLOSING).
   Not done: the UI (stack vs tabs is the user's call; mod/kodr-mission is @1b712ced's claim), and kodr-feed.mjs still has its
-  own copy of the task rules (switch it to lib/tasks.mjs when its claim ends). yap replies from Kodr show as "an unverified
-  local process", not the user: yap only trusts relay-paired devices as @user.
+  own copy of the task rules (switch it to lib/tasks.mjs when its claim ends). yap replies from Kodr read "the user, through
+  Kodr (unverified)" (via:'Kodr', todo T4): yap only trusts relay-paired devices as @user.
 
 - Images in chat (bc252a0): a tool result's images (Read of a PNG, Deft screenshots) are kept in herdr's
   `data/kodr-chat/img/` (megabyte ones via `blankData`'s keep(), sniffed by magic bytes) and drawn under the turn line
