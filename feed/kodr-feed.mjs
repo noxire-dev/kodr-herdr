@@ -97,13 +97,16 @@ function detail(name, input = {}) {
   return null;
 }
 
-// Every long "data":"<base64>" emptied (a scan: a regex over megabytes overflows the stack).
-function blankData(s) {
+// Every long "data":"<base64>" emptied (a scan: a regex over megabytes overflows the stack). An image
+// among them is handed to keep() first and replaced by what it returns ("kodr-img:<path>", see imageFile).
+const MAGIC = [["iVBORw0KGgo", "image/png"], ["/9j/", "image/jpeg"], ["R0lGOD", "image/gif"], ["UklGR", "image/webp"]];
+export function blankData(s, keep = () => "") {
   let out = "", at = 0;
   for (let i = s.indexOf('"data":"'); i !== -1; i = s.indexOf('"data":"', at)) {
     const from = i + 8, to = s.indexOf('"', from);
     if (to === -1) break;
-    out += s.slice(at, from) + (to - from > 1024 ? "" : s.slice(from, to));
+    const media = to - from > 1024 && MAGIC.find(([m]) => s.startsWith(m, from))?.[1];
+    out += s.slice(at, from) + (to - from <= 1024 ? s.slice(from, to) : media ? keep(s.slice(from, to), media) : "");
     at = to;
   }
   return out + s.slice(at);
@@ -142,6 +145,7 @@ export function feed(t) {
   // so each is kept there once, named by the path the mod's image() takes.
   const imageFile = (src) => {
     if (src?.type !== "base64" || !src.data) return null;
+    if (src.data.startsWith("kodr-img:")) return src.data.slice(9); // kept already, by blankData
     const ext = (src.media_type ?? "image/png").split("/")[1]?.replace("jpeg", "jpg") ?? "png";
     const appHome = process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config", "herdr-app");
     const relPath = `data/kodr-chat/img/${crypto.createHash("sha1").update(src.data).digest("hex").slice(0, 16)}.${ext}`;
@@ -162,9 +166,10 @@ export function feed(t) {
     pendingTurn = null;
   };
   for (const raw of tailLines(s.transcript, TAIL)) {
-    // Screenshots a tool read come back as megabytes of base64: blank it before parsing (the chat never
-    // shows a tool's images; images the person pasted are in user lines and keep theirs).
-    const line = raw.length > 256 * 1024 && raw.includes('"tool_result"') ? blankData(raw) : raw;
+    // Screenshots a tool read come back as megabytes of base64: each image is kept as a file and its base64
+    // dropped before parsing (images the person pasted are in user lines and keep theirs).
+    const line = raw.length > 256 * 1024 && raw.includes('"tool_result"')
+      ? blankData(raw, (data, media_type) => "kodr-img:" + imageFile({ type: "base64", media_type, data })) : raw;
     let l;
     try { l = JSON.parse(line); } catch { continue; }
     if (l.isSidechain) continue;
@@ -193,6 +198,9 @@ export function feed(t) {
             // A call stopped or turned down (Stop, Ctrl+Enter, Deny) didn't fail.
             row.state = !b.is_error ? "ok" : out.startsWith("The user doesn't want to proceed with this tool use") ? "stopped" : "error";
             row.output = out.length > MAX_OUT ? "…" + out.slice(-MAX_OUT) : out;
+            // A Read of a picture, a browser screenshot: the chat shows the image itself.
+            const pics = (Array.isArray(b.content) ? b.content : []).filter((x) => x.type === "image").map((x) => imageFile(x.source)).filter(Boolean);
+            if (pics.length) row.images = pics;
             const made = creating.get(b.tool_use_id), n = /Task #(\w+) created/.exec(out)?.[1];
             if (made && n) tasks.set(n, { ...made, status: "pending" });
           } else if (b.type === "image") {
@@ -351,6 +359,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const w = feed(t);
     fs.rmSync(d, { recursive: true, force: true });
     assert.deepEqual(w.rows.map((r) => [r.kind, r.text ?? r.state]), [["user", "before the screenshot"], ["tool", "ok"], ["text", "after"]]);
+    // A tool's picture (a Read of a PNG, a browser screenshot) is kept in herdr's folder and shown: small ones
+    // parsed as they are, megabyte ones through blankData; a long non-image "data" is still just dropped.
+    const app = path.join(os.tmpdir(), `kodr-app-${process.pid}`), was = process.env.HERDR_APP_HOME;
+    process.env.HERDR_APP_HOME = app;
+    const dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";
+    const huge = "iVBORw0KGgo" + "A".repeat(2 << 20);
+    const pic = (id, data) => ({ type: "user", uuid: `r${id}`, message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "image", source: { type: "base64", media_type: "image/png", data } }] }] } });
+    const use = (id) => ({ type: "assistant", uuid: `a${id}`, message: { content: [{ type: "tool_use", id, name: "Read", input: { file_path: `${id}.png` } }] } });
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "t.jsonl"), [use("p1"), pic("p1", dot), use("p2"), pic("p2", huge), use("p3"), pic("p3", "A".repeat(2 << 20))].map((x) => JSON.stringify(x)).join("\n"));
+    fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
+    const im = feed(t).rows;
+    fs.rmSync(d, { recursive: true, force: true });
+    assert.equal(im.length, 3);
+    const [small, large] = im.map((r) => r.images?.[0]);
+    assert.match(small, /^data\/kodr-chat\/img\/[0-9a-f]{16}\.png$/);
+    assert.deepEqual(fs.readFileSync(path.join(app, small)), Buffer.from(dot, "base64"));
+    assert.equal(fs.statSync(path.join(app, large)).size, Buffer.from(huge, "base64").length);
+    assert.equal(im[2].images, undefined);
+    fs.rmSync(app, { recursive: true, force: true });
+    if (was === undefined) delete process.env.HERDR_APP_HOME; else process.env.HERDR_APP_HOME = was;
     console.log("feed: ok");
   } else process.stdout.write(JSON.stringify(feed(process.argv[2]) ?? { none: true }));
 }

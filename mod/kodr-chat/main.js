@@ -740,6 +740,18 @@ export default class KodrChat extends View {
         .child(all ? "Show fewer" : `${item.files.length - MAX} more`)));
   }
 
+  // Pictures the turn's tools brought back (a Read of a PNG, a browser screenshot), outside the fold: the terminal
+  // can't show them, the chat can. Each with the call that made it underneath.
+  pictures(item, t) {
+    const pics = item.work.filter((r) => r.kind === "tool" && r.images?.length);
+    if (!pics.length) return null;
+    const mono = settings().font_family ?? "monospace";
+    return h_flex().id(`pics${item.at}`).mt(6).mb(2).gap(10).flex_wrap().items_start()
+      .children(pics.flatMap((r) => r.images.map((p, k) => v_flex().id(`pic${r._i}-${k}`).gap(4).max_w(360)
+        .child(image(p).id(`pim${r._i}-${k}`).h(200).max_w(360).rounded(4).border_1().border_color(t.border))
+        .child(div().max_w(360).truncate().font_family(mono).text_size(11).text_color(t.dim).child(`${this.label(r)[0]} ${this.short(r.summary ?? "")}`)))));
+  }
+
   // One turn the way the terminal folds it: "Worked for 1m 32s · 6 tool calls ›", the answer, its files.
   // While Claude works: the same line, open on the live block; a permission or question card never hides in the fold.
   turnView(item, t, live) {
@@ -754,12 +766,13 @@ export default class KodrChat extends View {
       .child(div().child(summary(item, ms, live)))
       .when(item.stats.failed > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${item.stats.failed} failed`)))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
-    const answer = item.answer;
+    const answer = item.answer, pics = this.pictures(item, t);
     return v_flex().id(`turn${item.at}`).pt(4)
       .when(busy, (el) => el.child(header))
       .when(open && item.work.length > 0, (el) => el.child(div().ml(2).pl(10).border_l(1).border_color(t.border).child(this.work(item.work, t, live))))
       .when(!open && item.asks.length > 0, (el) => el.child(v_flex().children(item.asks.map((r) => this.tool(r, t)))))
       .when(Boolean(said), (el) => el.child(div().pt(2).pb(4).text_color(t.muted).child(this.reply(said, said._i, t))))
+      .when(Boolean(pics), (el) => el.child(pics))
       .when(live, (el) => el.child(this.liveBlock(t, item.work.at(-1))))
       .when(Boolean(answer), (el) => el.child(div().pt(6).opacity(answer._i >= this.newFrom ? this.fade() : 1).child(this.reply(answer, answer._i, t))))
       .when(!live && item.files.length > 0, (el) => el.child(this.filesCard(item, t)))
