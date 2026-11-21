@@ -17,6 +17,8 @@ review queue. Node only; Windows and macOS.
   (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass.
   Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply; an open tool shows
   Copy on its command. New rows fade in; scrolled up, the chat stays put and offers Jump to latest.
+  Claude's thinking, which the terminal shows and which often carries its progress notes, is a muted line among the
+  tool calls; a click shows all of it.
 - Each turn ends with a checkpoint (`refs/kodr/checkpoints/<session>/<n>`) and, when the base
   commit has `.kodr/checks.json`, its checks. **Review →** opens the review tab
   (`kodr-review.next`, `kodr-review.reviewed`).

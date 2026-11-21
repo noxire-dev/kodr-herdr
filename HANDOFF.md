@@ -57,6 +57,13 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
   Not exercised: Send to its Claude (no live card agent), the Clean card on screen, the board row while running.
   `kodr-mission.open-<N>` / `kodr-mission.board` commands added (scripts and agents can open a card).
 
+- Chat missed updates the terminal showed: Claude's thinking blocks (the terminal shows them; progress notes often land
+  there, not as text) were dropped by the feed. Now `kind:"thinking"` rows, drawn inside tool groups as one muted line
+  (click: full text); the latest stays out of a fold while Claude works. Seen live on the cv chat.
+- Chat lost history after screenshots: a tool's image is MBs of base64 and the 4 MB tail held ~16 rows. Tail now 32 MB, and
+  long `"data"` strings in big tool_result lines are blanked before parsing (`blankData`, a scan; a regex overflowed).
+  This session: 366 rows in 0.13s. Both have self-check cases.
+
 ## Next
 Merge, the user's click after a clean, current review: decide local merge (ff/squash into the default branch) vs push + PR
 (`gh pr create`, then merge on GitHub). Shepherdr does PR squash with a GitHub remote, ff-only without. Needs the user's call.

@@ -622,19 +622,35 @@ export default class KodrChat extends View {
   }
 
   // Three or more finished tools in a row fold into one line; a tool still running or asking stays out.
-  tools(group, t) {
+  // Claude's thinking, as the terminal shows it: one muted line, the whole of it on a click.
+  thought(r, t) {
+    const key = `th${r._i}`, open = this.open.has(key);
+    return v_flex().id(key)
+      .child(h_flex().id(`${key}h`).h(26).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(12.5)
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
+        .child(svg(icon("sparkle")).size(14).flex_none().text_color(t.dim))
+        .child(div().flex_1().min_w(0).truncate().italic().text_color(t.muted).child(open ? "Thinking" : r.text.replace(/\s+/g, " ")))
+        .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
+      .when(open, (el) => el.child(div().ml(26).mb(6).text_size(12.5).text_color(t.muted).child(TextView.markdown(`${key}m`, r.text).selectable())));
+  }
+
+  // Tool calls and the thinking between them. Three or more finished calls fold into one line; a call
+  // still running or asking stays out, and so does the latest thought while Claude works (tail).
+  tools(group, t, tail = false) {
     const live = (r) => r.state === "running" || r.ask?.state === "pending";
-    const k = group.findIndex(live);
-    if (k >= 3) return v_flex().child(this.tools(group.slice(0, k), t)).child(this.tools(group.slice(k), t));
-    const list = () => v_flex().children(group.map((r) => this.tool(r, t)));
-    if (k !== -1 || group.length < 3) return list();
-    const key = `g-${group[0].id}`, open = this.open.has(key);
+    const calls = (g) => g.filter((r) => r.kind === "tool");
+    let k = group.findIndex(live);
+    if (k === -1 && tail) k = Math.max(0, group.map((r) => r.kind).lastIndexOf("thinking"));
+    if (k > 0 && calls(group.slice(0, k)).length >= 3) return v_flex().child(this.tools(group.slice(0, k), t)).child(this.tools(group.slice(k), t, tail));
+    const list = () => v_flex().children(group.map((r) => (r.kind === "thinking" ? this.thought(r, t) : this.tool(r, t))));
+    if (k !== -1 || calls(group).length < 3) return list();
+    const key = `g-${calls(group)[0].id}`, open = this.open.has(key);
     const failed = group.filter((r) => r.state === "error" && !r.ask?.declined).length;
     const edits = group.filter((r) => r.diff).length;
     const fold = h_flex().id(key).h(26).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(12.5)
       .text_color(t.dim).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
       .child(svg(icon("tool")).size(14).flex_none())
-      .child(div().flex_1().child(`${group.length} tool calls${edits ? ` · ${edits} edit${edits > 1 ? "s" : ""}` : ""}`))
+      .child(div().flex_1().child(`${calls(group).length} tool calls${edits ? ` · ${edits} edit${edits > 1 ? "s" : ""}` : ""}`))
       .when(failed > 0, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(`${failed} failed`)))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
     return open ? v_flex().child(fold).child(list()) : fold;
@@ -671,10 +687,10 @@ export default class KodrChat extends View {
       const r = rows[i], at = i, add = (el, fade = true) => out.push([`r${at}`, el, fade && at >= this.newFrom]);
       if (r.kind === "user") { said = null; add(this.user(r, i, t), false); }
       else if (r.kind === "text") { said = r; add(this.reply(r, i, t)); }
-      else if (r.kind === "tool") {
-        const group = [r];
-        while (rows[i + 1]?.kind === "tool") group.push(rows[++i]);
-        add(div().id(`g${at}`).py(2).child(this.tools(group, t)));
+      else if (r.kind === "tool" || r.kind === "thinking") {
+        const group = [{ ...r, _i: i }], step = (x) => x?.kind === "tool" || x?.kind === "thinking";
+        while (step(rows[i + 1])) { i++; group.push({ ...rows[i], _i: i }); }
+        add(div().id(`g${at}`).py(2).child(this.tools(group, t, i === rows.length - 1 && this.status() === "working")));
       } else if (r.kind === "end") { add(this.end(r, i, t, said)); said = null; }
       else if (r.kind === "yap") add(yapRow(this, r, i, t));
       else if (r.kind === "note") add(h_flex().id(`n${i}`).h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)

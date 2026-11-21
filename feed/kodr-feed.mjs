@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { terminalDir, readJson, writeJson, tailLines, transcriptOf, claudeProcess } from "../lib/store.mjs";
 
-const TAIL = 4 * 1024 * 1024, MAX_ROWS = 400, MAX_TEXT = 20_000, MAX_OUT = 2_000, MAX_DIFF = 80;
+const TAIL = 32 * 1024 * 1024, MAX_ROWS = 400, MAX_TEXT = 20_000, MAX_OUT = 2_000, MAX_DIFF = 80;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + "\n…" : s);
 const NOTE_TTL = 6 * 3600_000;
 
@@ -97,6 +97,18 @@ function detail(name, input = {}) {
   return null;
 }
 
+// Every long "data":"<base64>" emptied (a scan: a regex over megabytes overflows the stack).
+function blankData(s) {
+  let out = "", at = 0;
+  for (let i = s.indexOf('"data":"'); i !== -1; i = s.indexOf('"data":"', at)) {
+    const from = i + 8, to = s.indexOf('"', from);
+    if (to === -1) break;
+    out += s.slice(at, from) + (to - from > 1024 ? "" : s.slice(from, to));
+    at = to;
+  }
+  return out + s.slice(at);
+}
+
 export function feed(t) {
   const dir = terminalDir(t);
   const s = readJson(path.join(dir, "session.json"), null);
@@ -149,7 +161,10 @@ export function feed(t) {
     rows.push({ kind: "end", ms, ...(pendingTurn ? { checkpoint: pendingTurn.sha, stat: pendingTurn.stat, checks: pendingTurn.checks, results: pendingTurn.results } : {}) });
     pendingTurn = null;
   };
-  for (const line of tailLines(s.transcript, TAIL)) {
+  for (const raw of tailLines(s.transcript, TAIL)) {
+    // Screenshots a tool read come back as megabytes of base64: blank it before parsing (the chat never
+    // shows a tool's images; images the person pasted are in user lines and keep theirs).
+    const line = raw.length > 256 * 1024 && raw.includes('"tool_result"') ? blankData(raw) : raw;
     let l;
     try { l = JSON.parse(line); } catch { continue; }
     if (l.isSidechain) continue;
@@ -193,6 +208,8 @@ export function feed(t) {
       model = l.message?.model ?? model;
       for (const b of l.message?.content ?? []) {
         if (b.type === "text" && b.text.trim()) rows.push({ kind: "text", text: clip(b.text, MAX_TEXT) });
+        // The terminal shows Claude's thinking, and its progress notes often arrive there rather than as text.
+        else if (b.type === "thinking" && b.thinking?.trim()) rows.push({ kind: "thinking", text: clip(b.thinking.trim(), MAX_TEXT) });
         else if (b.type === "tool_use" && yapSay(b)) rows.push(yapSay(b));
         else if (b.type === "tool_use") {
           const row = { kind: "tool", id: b.id, name: b.name, summary: summarize(b.input), state: "running", key: canon(b.input ?? {}) };
@@ -288,6 +305,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       { type: "user", uuid: "u1", message: { content: [{ type: "tool_result", tool_use_id: "c1", content: "Task #1 created successfully: One" }] } },
       { type: "assistant", uuid: "a2", message: { content: [{ type: "tool_use", id: "c2", name: "TaskUpdate", input: { taskId: "1", status: "completed" } }] } },
       { type: "assistant", uuid: "a3", message: { content: [{ type: "tool_use", id: "q1", name: "AskUserQuestion", input: { questions: [{ question: "Q?", multiSelect: false }] } }] } },
+      // What the terminal shows as Claude thinking (often its progress notes) is a row; an empty one isn't.
+      { type: "assistant", uuid: "a4", message: { content: [{ type: "thinking", thinking: "Checking the feed next.", signature: "x" }, { type: "thinking", thinking: "  ", signature: "y" }] } },
     ];
     fs.writeFileSync(path.join(d, "t.jsonl"), L.map((x) => JSON.stringify(x)).join("\n"));
     fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
@@ -297,6 +316,20 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     fs.rmSync(d, { recursive: true, force: true });
     assert.deepEqual(v.todos.map((x) => [x.content, x.status]), [["One", "completed"]]);
     assert.equal(v.rows.find((r) => r.name === "AskUserQuestion").ask.note, "Answered: A");
+    assert.deepEqual(v.rows.filter((r) => r.kind === "thinking").map((r) => r.text), ["Checking the feed next."]);
+    // A screenshot's base64 in a tool result doesn't push the conversation before it out of the chat.
+    const big = [
+      { type: "user", uuid: "b0", message: { content: "before the screenshot" } },
+      { type: "assistant", uuid: "b1", message: { content: [{ type: "tool_use", id: "s1", name: "Read", input: { file_path: "x.png" } }] } },
+      { type: "user", uuid: "b2", message: { content: [{ type: "tool_result", tool_use_id: "s1", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(6 << 20) } }] }] } },
+      { type: "assistant", uuid: "b3", message: { content: [{ type: "text", text: "after" }] } },
+    ];
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "t.jsonl"), big.map((x) => JSON.stringify(x)).join("\n"));
+    fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
+    const w = feed(t);
+    fs.rmSync(d, { recursive: true, force: true });
+    assert.deepEqual(w.rows.map((r) => [r.kind, r.text ?? r.state]), [["user", "before the screenshot"], ["tool", "ok"], ["text", "after"]]);
     console.log("feed: ok");
   } else process.stdout.write(JSON.stringify(feed(process.argv[2]) ?? { none: true }));
 }
