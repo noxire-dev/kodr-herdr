@@ -128,7 +128,9 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
 Gaps against shepherdr 1-9 are done (2026-11-21). Agreed order (the person, 2026-11-21):
 1. ~~Fix: a plain shell pane offers Terminal | Chat and opens an empty chat~~ done: Kodr's SessionEnd hook marks session.json
    ended, and kodr-pane offers the switch only while herdr has a live status and the session isn't ended (`canChat`).
-2. Publish pass: LICENSE, a user-facing README, internal notes out of the public face, Preview without Deft by default,
+2. ~~Publish pass~~ done up to the person's part (12eeadb): README for Herdr users, docs/reference.md, MIT LICENSE,
+   `install --uninstall`, Preview without Deft. Left for the person (NEEDS-YOU.md): the repo, what history goes public,
+   the license, a Mac run. Was:
    Mission working without Rinai, macOS tried or the README says Windows-first. Then a GitHub repo (the person creates it).
 3. Mission control, with Rinai as one source inside Mission (agents add their own todos): see the brief's Direction.
 Then: Mission as the repo's control pane (yap board, agents' task lists, questions to @user with Reply), brief in
