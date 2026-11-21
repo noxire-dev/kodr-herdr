@@ -6,7 +6,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, terminals, agents, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared, shared } from "herdr";
-import { attention, allowed, canChat } from "./attention.js";
+import { attention, allowed, canChat, titleOf } from "./attention.js";
 
 const CHAT = "kodr-chat";
 const LABEL = "kodr.chat";
@@ -197,7 +197,7 @@ export default class KodrPane extends View {
     const chat = p.mod === CHAT;
     const agent = chat ? agentOf(p.pane) : null;
     const prog = agent?.program ?? p.program;
-    const name = chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : ((prog?.agent || prog?.shell) && prog.name) || (agent?.title ?? p.title) || prog?.name || "shell";
+    const name = chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : ((prog?.agent || prog?.shell) && prog.name) || titleOf(agent?.title ?? p.title) || prog?.name || "shell";
     const st = agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
     const cwd = agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
     const pic = icon(prog, 14, t.dim);

@@ -29,3 +29,6 @@ export const allowed = (news, levels) => news.filter(({ agent, kind }) => {
 // SessionEnd hook hasn't marked its session ended. Herdr keeps app "claude-code" after Claude exits back to the
 // shell, and hc names the shell as foreground even while a Claude typed into it runs, so neither settles it alone.
 export const canChat = (p, ended) => (p?.app === "claude-code" || p?.program?.key === "claude") && Boolean(p?.status) && !ended;
+
+// A terminal started from argv is titled with its program's path; that's no name for the header.
+export const titleOf = (title) => (title && !/^([a-z]:)?[\\/]|\.exe$/i.test(title.trim()) ? title : null);

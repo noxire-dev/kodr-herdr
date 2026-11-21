@@ -34,15 +34,30 @@ export function parseListen(text, win = WIN) {
   return [...new Map(local.map((s) => [s.port, { port: s.port, pid: s.pid }])).values()];
 }
 
-// pid → parent pid, for the whole machine.
+// "pid ppid [name]" lines for the whole machine → pid → parent pid, and pid → process name.
 export function parseParents(text) {
   const parents = new Map();
   for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(\d+)\s+(\d+)\s*$/.exec(line);
+    const m = /^\s*(\d+)\s+(\d+)(?:\s.*)?$/.exec(line);
     if (m) parents.set(+m[1], +m[2]);
   }
   return parents;
 }
+export function parseNames(text) {
+  const names = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+\d+\s+(.+?)\s*$/.exec(line);
+    if (m) names.set(+m[1], m[2]);
+  }
+  return names;
+}
+
+// A port a browser (the debugging port of a headless Chrome an agent drives, say) or Claude Code itself listens on
+// answers HTTP but isn't a dev server. A server Claude starts runs as node, python and so on, and still counts.
+export const notServer = (name) => /^(chrome|chromium|msedge|firefox|zen|brave|opera|google chrome( helper)?|claude)(\.exe)?$/i.test(name ?? "");
+// What a row says runs there: the terminal's title, unless that's only a program's path (a terminal started from
+// argv is titled with it); then the listening process's name.
+export const commandOf = (title, name) => (title && !/^([a-z]:)?[\\/]|\.exe$/i.test(title.trim()) ? title : name ?? null);
 
 // The terminal whose process is pid or one of its ancestors, or null.
 export function ownerOf(pid, parents, roots) {
@@ -52,9 +67,9 @@ export function ownerOf(pid, parents, roots) {
 
 const listen = async () => parseListen(WIN ? await run("netstat", ["-ano", "-p", "tcp"]) + await run("netstat", ["-ano", "-p", "tcpv6"])
   : await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pn"]).catch((e) => e.stdout ?? ""));
-const parents = async () => parseParents(WIN
-  ? await run("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | % { \"$($_.ProcessId) $($_.ParentProcessId)\" }"])
-  : await run("ps", ["-axo", "pid=,ppid="]));
+const procs = async () => WIN
+  ? await run("powershell.exe", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name | % { \"$($_.ProcessId) $($_.ParentProcessId) $($_.Name)\" }"])
+  : await run("ps", ["-axo", "pid=,ppid=,comm="]);
 
 // The page's <title>, or null when the port doesn't speak HTTP.
 async function probe(port) {
@@ -73,8 +88,13 @@ async function servers() {
     const g = JSON.parse(await run("hc", ["get", t.address, "--json"]).catch(() => "{}"));
     if (g.pid) roots.set(g.pid, { terminal: t.address, space: g.labels?.["herdr.space"] ?? null, where: t.where ?? null, command: g.title ?? null });
   }));
-  const [socks, tree] = await Promise.all([listen(), parents()]);
-  const found = socks.map((s) => ({ ...s, owner: ownerOf(s.pid, tree, roots) })).filter((s) => s.owner);
+  const [socks, ps] = await Promise.all([listen(), procs()]);
+  const tree = parseParents(ps), names = parseNames(ps);
+  const nameOf = (pid) => names.get(pid)?.split("/").pop(); // macOS ps gives a path
+  const found = socks.filter((s) => !notServer(nameOf(s.pid))).map((s) => {
+    const o = ownerOf(s.pid, tree, roots);
+    return o && { ...s, owner: { ...o, command: commandOf(o.command, nameOf(s.pid)) } };
+  }).filter(Boolean);
   const probed = await Promise.all(found.map(async (s) => ({ s, http: await probe(s.port) })));
   return probed.filter((x) => x.http).map(({ s, http }) => ({ port: s.port, url: `http://localhost:${s.port}/`, title: http.title, ...s.owner }))
     .sort((a, b) => a.port - b.port);
@@ -120,6 +140,18 @@ function selfCheck() {
   assert(ownerOf(10, tree, roots) === "t1", "the terminal's own process");
   assert(ownerOf(40, tree, roots) === null, "a sibling outside the terminal");
   assert(ownerOf(50, tree, roots) === null, "a pid that is its own parent ends");
+  // Names ride along: "pid ppid name". A browser's debugging port or Claude's own isn't a dev server; node is,
+  // even when Claude started it.
+  const names = parseNames(" 30940 12 chrome.exe\n 42200 7 node.exe\n 9 1 claude\n 5 1 Google Chrome Helper\n");
+  assert(names.get(30940) === "chrome.exe" && names.get(5) === "Google Chrome Helper", `names: ${[...names]}`);
+  assert(parseParents(" 30940 12 chrome.exe\n").get(30940) === 12, "parents still parse with a name column");
+  assert(notServer("chrome.exe") && notServer("msedge.exe") && notServer("firefox") && notServer("Google Chrome Helper") && notServer("claude.exe") && notServer("claude"), "browsers and Claude");
+  assert(!notServer("node.exe") && !notServer("python3") && !notServer("bun") && !notServer(undefined), "servers");
+  // The command shown: the terminal's title, unless it's only a program's path; then the listening process's name.
+  assert(commandOf("npm run dev", "node.exe") === "npm run dev", "a title that says what runs");
+  assert(commandOf("C:\\Program Files\\PowerShell\\7\\pwsh.exe", "node.exe") === "node.exe", "a shell's path");
+  assert(commandOf("/bin/zsh", "node") === "node", "a unix path");
+  assert(commandOf(null, "node.exe") === "node.exe" && commandOf(null, undefined) === null, "no title");
   console.log("kodr-ports self-check ok");
 }
 

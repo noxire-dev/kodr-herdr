@@ -29,3 +29,11 @@ assert.equal(canChat({ app: "claude-code", status: "done" }, true), false); // e
 assert.equal(canChat({ app: "claude-code", status: null }, false), false); // exited long ago (the issues pane)
 assert.equal(canChat({ app: null, status: null }, false), false); // a plain shell
 console.log("panes: ok");
+// A pane's title that's only a program's path (a terminal started from argv) gives way to herdr's program name.
+const { titleOf } = await import("./attention.js");
+assert.equal(titleOf("C:\\Program Files\\PowerShell\\7\\pwsh.exe"), null);
+assert.equal(titleOf("/bin/zsh"), null);
+assert.equal(titleOf("C:\\tools\\serve"), null); // a Windows path with no .exe
+assert.equal(titleOf("npm run dev"), "npm run dev");
+assert.equal(titleOf(null), null);
+console.log("titles: ok");
