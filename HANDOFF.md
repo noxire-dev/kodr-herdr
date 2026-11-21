@@ -83,8 +83,10 @@ Kodr = Windows-first shepherdr-style chat + review on herdr-app. Local repo only
 - Chat as turns (user picked "Turn summary", T3-style): `mod/kodr-chat/turns.js` groups rows (check `turns.check.mjs`);
   main.js `turnView` / `work` / `liveBlock` / `filesCard`; user message is a right-hand bubble. Live block = feed's
   `live` (terminal spinner + current block). Seen live on the cv session (working and done turns).
-  Not done yet from the user's list: Deft's type and colour pass (font weights, prose colour, inset button edges),
-  the composer (T3's taller box, model pill). Files card shows absolute paths for files outside the repo.
+  Deft pass done: render() overrides the theme's border with `selected` (the theme's border is darker than the page)
+  and adds `surface` = raised for your message and the composer; composer grows 2→10 lines, accent Send, mono model;
+  thread line height 20px (a bare number is a multiplier: line_height(21) blew the view up); code blocks get my(6);
+  paths outside the repo show under ~. Not done: inset button edges (GPUI has preset shadows only).
   Don't open temp tabs on the person's screen to screenshot: they typed into one that was then closed.
 
 ## Next

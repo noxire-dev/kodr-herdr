@@ -70,7 +70,7 @@ export default class KodrChat extends View {
     this.data = { commands: [], files: [] };
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Message Claude — / commands, $ skills, @ files" });
-    this.input.set_auto_grow(1, 8);
+    this.input.set_auto_grow(2, 10);
     this.input.on("change", (_e, cx) => this.changed(cx));
     this.mods = {};
     this.prevValue = "";
@@ -524,7 +524,7 @@ export default class KodrChat extends View {
     const over = canFork && this.hover === `u${i}`;
     // Your message: a bubble on the right, the answer below it on the left (as T3 lays a thread out).
     return h_flex().id(`uw${i}`).w_full().justify_end().mt(i ? 22 : 6).mb(8).child(v_flex().id(`u${i}`).relative().max_w(620).px(14).py(10).gap(8)
-      .rounded(10).border_1().border_color(t.border).bg(t.chrome).shadow_sm().text_color(t.foreground)
+      .rounded(10).border_1().border_color(t.border).bg(t.surface).text_color(t.foreground)
       .when(canFork, (el) => el.on_hover((h, cx) => { if (h) this.hover = `u${i}`; else if (this.hover === `u${i}`) this.hover = null; cx.notify(); }))
       .when(over, (el) => el.child(div().id(`fk${i}`).absolute().top(6).right(8).px(6).h(20).flex().gap(4).items_center()
         .rounded(3).border_1().border_color(t.border).bg(t.popover).text_size(11.5).text_color(t.muted).cursor_pointer()
@@ -547,7 +547,7 @@ export default class KodrChat extends View {
   }
 
   codeBlock(key, b, t) {
-    return div().id(key).relative().when(b.indent > 0, (el) => el.ml(22))
+    return div().id(key).relative().my(6).when(b.indent > 0, (el) => el.ml(22))
       .child(TextView.markdown(`${key}m`, fenced(b)).selectable())
       .child(h_flex().absolute().top(12).right(6).gap(8).items_center()
         .when(Boolean(b.lang), (el) => el.child(div().text_size(11).text_color(t.dim).child(b.lang)))
@@ -708,6 +708,12 @@ export default class KodrChat extends View {
     return v_flex().children(out);
   }
 
+  // A path outside the repo (Claude's memory, a temp file) under ~ instead of the whole of it.
+  short(p) {
+    const h = home().replace(/\\/g, "/"), q = p.replace(/\\/g, "/");
+    return q.toLowerCase().startsWith(h.toLowerCase() + "/") ? "~" + q.slice(h.length) : p;
+  }
+
   // The files a turn changed, with the review one click away (as T3 shows changed files under the answer).
   filesCard(item, t) {
     const add = item.files.reduce((n, f) => n + f.add, 0), del = item.files.reduce((n, f) => n + f.del, 0);
@@ -723,7 +729,7 @@ export default class KodrChat extends View {
           .text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →"))))
       .children(shown.map((f, k) => h_flex().id(`ff${item.at}-${k}`).h(26).px(12).gap(10).items_center()
         .child(svg(icon("file")).size(13).flex_none().text_color(t.dim))
-        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(11.5).text_color(t.muted).child(f.file))
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(11.5).text_color(t.muted).child(this.short(f.file)))
         .child(nums(f.add, f.del))))
       .when(item.files.length > MAX, (el) => el.child(div().id(`fm${item.at}`).h(26).px(12).flex().items_center().cursor_pointer()
         .text_size(11.5).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.toggle(key, cx))
@@ -843,7 +849,7 @@ export default class KodrChat extends View {
       .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(4).border_1().border_color(t.border).bg(t.chrome)
         .text_size(12).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))
-      .child(v_flex().id("composer").rounded(4).border_1().border_color(this.typing ? t.accent : t.border).bg(t.chrome).shadow_sm()
+      .child(v_flex().id("composer").rounded(8).border_1().border_color(this.typing ? t.accent : t.border).bg(t.surface).shadow_md()
         // Pasted images, before sending: a thumbnail each (a chip while the copy is still being made).
         .when(this.images.length > 0, (el) => el.child(h_flex().px(10).pt(10).gap(8).items_end()
           .children(this.images.map((im, k) => im.path
@@ -851,9 +857,9 @@ export default class KodrChat extends View {
             : h_flex().id(`pi${k}`).h(64).w(88).items_center().justify_center().rounded(3).border_1().border_color(t.border).text_color(t.dim)
                 .child(svg(icon("image")).size(16))))
           .child(div().pb(2).text_size(11.5).text_color(t.dim).child(`In Claude's input · sent with your message`))))
-        .child(div().id("editor").px(12).pt(10).pb(4).on_key_down((e, cx) => this.onKey(e, cx)).on_modifiers_changed((e) => { this.mods = e.modifiers; })
-          .child(Textarea.new(this.input).w_full().text_size(13).text_color(t.foreground)))
-        .child(h_flex().h(36).px(6).gap(2).items_center()
+        .child(div().id("editor").px(14).pt(12).pb(6).on_key_down((e, cx) => this.onKey(e, cx)).on_modifiers_changed((e) => { this.mods = e.modifiers; })
+          .child(Textarea.new(this.input).w_full().text_size(13.5).text_color(t.foreground)))
+        .child(h_flex().h(42).px(8).pb(2).gap(2).items_center()
           .child(this.iconButton("at", "at", t, (cx) => this.insert("@", cx)))
           .child(this.iconButton("slash", "slash", t, (cx) => this.insert("/", cx)))
           .child(this.iconButton("skill", "sparkle", t, (cx) => this.insert("$", cx)))
@@ -866,18 +872,21 @@ export default class KodrChat extends View {
             .child(svg(icon("chevron-down")).size(11).text_color(t.dim))))
           .child(div().flex_1())
           .when(status === "working", (el) => el.child(this.enterSwitch(t)))
-          .child(div().id("model").px(8).h(24).flex().items_center().rounded(4).cursor_pointer().text_size(12).text_color(t.dim)
+          .child(div().id("model").px(8).h(26).flex().items_center().rounded(5).cursor_pointer().font_family(settings().font_family ?? "monospace").text_size(11.5).text_color(t.muted)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.insert("/model ", cx))
             .child(modelName(this.view?.model)))
           .when(busy, (el) => el.child(this.iconButton("stop", "stop", t, (cx) => this.interrupt(cx), true)))
           .child(busy && !this.input.value().trim() ? div()
-            : div().id("send").size(24).flex().items_center().justify_center().rounded(4).cursor_pointer()
-                .bg(t.solid).text_color(t.solid_foreground).on_click((_e, cx) => this.send(cx))
+            : div().id("send").size(28).flex().items_center().justify_center().rounded(6).cursor_pointer()
+                .bg(t.accent).text_color(t.accent_foreground).hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.send(cx))
                 .child(svg(icon("send")).size(14)))));
   }
 
   render(cx) {
-    const t = theme(), v = this.view;
+    // Deft's ramp on herdr's theme: hairlines a step lighter than the surface (the theme's border is darker than the
+    // page, which reads as a groove), raised surfaces for what holds your words (your message, the composer).
+    const base = theme(), v = this.view;
+    const t = { ...base, border: base.selected, surface: base.raised };
     const status = v ? this.status() : "idle";
     if (!v) {
       return v_flex().id("kodr-chat").size_full().items_center().justify_center().bg(t.background).text_color(t.dim).text_size(12.5)
@@ -892,7 +901,7 @@ export default class KodrChat extends View {
     if (status === "working" && !this.liveShown) items.push(["working", div().id("working").pt(6).child(this.liveBlock(t, null))]);
     items.push(["bottom", div().id("bottom").h(16)]);
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
-    return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+    return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13).line_height("20px")
       .on_drop((e, cx) => this.drop(e.paths, cx))
       .child(v_flex().id("thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(20).items_center()
         .on_scroll_wheel((e, cx) => this.wheel(e, cx))
