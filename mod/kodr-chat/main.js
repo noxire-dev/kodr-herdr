@@ -85,6 +85,13 @@ export default class KodrChat extends View {
     // From the newest hit up: Enter goes to the older one, Shift+Enter the newer.
     this.findBox.on("submit", (e, cx) => this.findStep(e?.shift ? 1 : -1, cx));
     this.scroll = ScrollHandle.new();
+    this.menuScroll = ScrollHandle.new();
+    // The textarea takes ↑ ↓ Tab and Escape for itself (caret, indent): while a / $ @ menu is open, bindings of ours,
+    // matched at the textarea's own depth and added after its own, win them.
+    try {
+      cx.bind_keys([["up", "kodr_menu_up"], ["down", "kodr_menu_down"], ["tab", "kodr_menu_pick"], ["escape", "kodr_menu_close"]]
+        .map(([keystroke, action]) => ({ keystroke, action, context: "KodrMenu > Input" })));
+    } catch {}
     this.input = TextareaState.new({ placeholder: "Message Claude — / commands, $ skills, @ files" });
     this.input.set_auto_grow(2, 10);
     this.input.on("change", (_e, cx) => this.changed(cx));
@@ -109,6 +116,13 @@ export default class KodrChat extends View {
         else if (c === "notify-toggle") this.toggleNotify(cx);
         // Ctrl+F's bar from a script, in the chat of one terminal only (never every open chat):
         // kodr-chat.find:<terminal>:<query>, find-next:<terminal>, find-prev:<terminal>, find-close:<terminal>.
+        // The composer from a script, for screenshots of its menus: kodr-chat.compose:<terminal>:<text>, menu-down:<terminal>.
+        else if (/^(compose|menu-down):/.test(c)) {
+          const [verb, term, ...text] = c.split(":");
+          if (term !== this.target) continue;
+          if (verb === "menu-down") this.menuMove(1, cx);
+          else { const v = text.join(":"); this.input.set_value(v); this.input.set_selected_range({ start: v.length, end: v.length }); this.prevValue = v; this.complete(cx); }
+        }
         else if (/^find(-next|-prev|-close)?:/.test(c)) {
           const [verb, term, ...q] = c.split(":");
           if (term !== this.target) continue;
@@ -242,17 +256,29 @@ export default class KodrChat extends View {
     const before = text.slice(0, at), m = /(^|\s)([/@$])([^\s]*)$/.exec(before);
     if (!m || (m[2] === "/" && before.trim() !== m[2] + m[3])) { this.menu = null; cx.notify(); return; }
     const q = m[3].toLowerCase(), kind = m[2];
+    // / lists everything Claude's own / menu does (skills too); $ only the skills.
     const pool = kind === "@" ? this.data.files.map((f) => ({ label: f, desc: "", tag: "" }))
-      : this.data.commands.filter((c) => (c.kind === "skill") === (kind === "$")).map((c) => ({ label: c.name, desc: c.desc, tag: c.kind }));
-    const starts = [], has = [];
+      : this.data.commands.filter((c) => kind === "/" || c.kind === "skill").map((c) => ({ label: c.name, desc: c.desc, tag: c.kind }));
+    // Starts-with first (a file's name, a plugin skill's name after its "plugin:"), then the name contains it, then the
+    // description does. The list scrolls.
+    const starts = [], has = [], about = [];
     for (const it of pool) {
-      const l = it.label.toLowerCase(), base = kind === "@" ? l.split("/").pop() : l;
+      const l = it.label.toLowerCase(), base = kind === "@" ? l.split("/").pop() : l.split(":").pop();
       if (base.startsWith(q) || l.startsWith(q)) starts.push(it);
-      else if (has.length < 8 && l.includes(q)) has.push(it);
-      if (starts.length >= 8) break;
+      else if (l.includes(q)) has.push(it);
+      else if (kind !== "@" && q.length > 2 && it.desc.toLowerCase().includes(q)) about.push(it);
     }
-    const items = [...starts, ...has].slice(0, 8);
+    const items = [...starts, ...has, ...about].slice(0, 200);
     this.menu = items.length ? { kind, start: at - m[3].length - 1, end: at, items, index: 0 } : null;
+    this.menuSeek = true;
+    cx.notify();
+  }
+
+  menuMove(step, cx) {
+    if (!this.menu) return;
+    const n = this.menu.items.length;
+    this.menu.index = (this.menu.index + step + n) % n;
+    this.menuSeek = true;
     cx.notify();
   }
 
@@ -296,11 +322,7 @@ export default class KodrChat extends View {
     this.mods = e.modifiers ?? this.mods;
     if (k === "escape" && this.modeMenu) { this.modeMenu = false; cx.stop_propagation(); cx.notify(); return; }
     if (this.menu) {
-      if (k === "up" || k === "down") {
-        const n = this.menu.items.length;
-        this.menu.index = (this.menu.index + (k === "up" ? n - 1 : 1)) % n;
-        cx.stop_propagation(); cx.notify(); return;
-      }
+      if (k === "up" || k === "down") { this.menuMove(k === "up" ? -1 : 1, cx); cx.stop_propagation(); return; }
       if (k === "tab" || k === "enter") { this.accept(cx); cx.stop_propagation(); return; }
       if (k === "escape") { this.menu = null; cx.stop_propagation(); cx.notify(); return; }
     }
@@ -962,9 +984,11 @@ export default class KodrChat extends View {
 
   menuView(t) {
     const { kind, items, index } = this.menu;
-    return v_flex().id("menu").mb(6).py(4).rounded(4).border_1().border_color(t.border).bg(t.popover)
-      .children(items.map((it, i) => h_flex().id(`mi${i}`).h(28).px(10).gap(10).items_center().cursor_pointer()
-        .when(i === index, (el) => el.bg(t.selected))
+    if (this.menuSeek) { this.menuScroll.scroll_to_item(index); this.menuSeek = false; }
+    return v_flex().id("menu").mb(6).max_h(28 * 9 + 8).py(4).rounded(4).border_1().border_color(t.border).bg(t.popover)
+      .overflow_y_scroll().track_scroll(this.menuScroll)
+      .children(items.map((it, i) => h_flex().id(`mi${i}`).h(28).flex_none().px(10).gap(10).items_center().cursor_pointer()
+        .when(i === index, (el) => el.bg(t.selected)).when(i !== index, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { this.menu.index = i; this.accept(cx); })
         .child(svg(icon(kind === "/" ? "slash" : kind === "$" ? "sparkle" : "file")).size(13).flex_none().text_color(t.dim))
         .child(div().flex_none().max_w(320).truncate().text_size(12.5).text_color(t.foreground).child(kind === "@" ? it.label : `${kind}${it.label}`))
@@ -1007,7 +1031,12 @@ export default class KodrChat extends View {
             : h_flex().id(`pi${k}`).h(64).w(88).items_center().justify_center().rounded(3).border_1().border_color(t.border).text_color(t.dim)
                 .child(svg(icon("image")).size(16))))
           .child(div().pb(2).text_size(11.5).text_color(t.dim).child(`In Claude's input · sent with your message`))))
-        .child(div().id("editor").px(14).pt(12).pb(6).on_key_down((e, cx) => this.onKey(e, cx)).on_modifiers_changed((e) => { this.mods = e.modifiers; })
+        .child(div().id("editor").px(14).pt(12).pb(6).on_key_down((e, cx) => this.onKey(e, cx))
+          .when(Boolean(this.menu) && !this.modeMenu, (el) => el.key_context("KodrMenu"))
+          .on_action("kodr_menu_up", (_e, cx) => this.menuMove(-1, cx))
+          .on_action("kodr_menu_down", (_e, cx) => this.menuMove(1, cx))
+          .on_action("kodr_menu_pick", (_e, cx) => { if (this.menu) this.accept(cx); })
+          .on_action("kodr_menu_close", (_e, cx) => { this.menu = null; cx.notify(); }).on_modifiers_changed((e) => { this.mods = e.modifiers; })
           .child(Textarea.new(this.input).w_full().text_size(13.5).text_color(t.foreground)))
         .child(h_flex().h(42).px(8).pb(2).gap(2).items_center()
           .child(this.iconButton("at", "at", t, (cx) => this.insert("@", cx)))

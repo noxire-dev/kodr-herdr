@@ -14,7 +14,11 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   calls · 2 edits ›" line holding the turn's narration, thinking and tool calls (click to open), the answer, and a
   changed-files card with Review →. While Claude works, the line reads "Working for …" over what it last said and a live
   block mirroring the terminal's spinner and current step; permission and question cards never hide in the fold.
-- The chat: `/` commands, `$` skills, `@` files, paste an image, drop a file. Claude's questions,
+- The chat: `/` commands, `$` skills, `@` files, paste an image, drop a file. The menus list everything Claude would:
+  your and the project's skills and commands, enabled plugins' (including skills a plugin's manifest lists in subfolders),
+  skills synced from claude.ai (`anthropic-skills:`), and Claude's bundled ones (`simplify`, `loop`, …). `/` shows skills
+  too; `$` only skills. Typing filters by name, then by description; the list scrolls; ↑ ↓ move, Enter or Tab picks,
+  Esc closes. From a script: `kodr-chat.compose:<terminal>:<text>` and `kodr-chat.menu-down:<terminal>`. Claude's questions,
   plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
   (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass.
   Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply; an open tool shows
