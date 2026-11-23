@@ -23,7 +23,7 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   too; `$` only skills. Typing filters by name, then by description; the list scrolls; ↑ ↓ move, Enter or Tab picks,
   Esc closes. From a script: `kodr-chat.compose:<terminal>:<text>` and `kodr-chat.menu-down:<terminal>`. Claude's questions,
   plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
-  (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass.
+  (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass. The same menu sets the chat's **Text size** (Small, Medium, Large) and **Font** (Default, System, Mono: your terminal font), for every chat (`kodr-chat.size-<s|m|l>`, `kodr-chat.font-<default|system|mono>`).
   Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply; an open tool shows
   Copy on its command. New rows fade in; scrolled up, the chat stays put and offers Jump to latest.
   Claude's thinking, which the terminal shows and which often carries its progress notes, is a muted line among the

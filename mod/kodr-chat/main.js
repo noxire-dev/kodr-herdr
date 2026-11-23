@@ -11,6 +11,7 @@ import { crewRow } from "./crew.js";
 import { splitBlocks, fenced } from "./blocks.js";
 import { turns, summary } from "./turns.js";
 import { hits as findHits, findRe, markMarkdown, MARK } from "./find.js";
+import { ts, zoom, chatFont, SIZES, FONTS } from "./size.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -114,6 +115,9 @@ export default class KodrChat extends View {
         // Draws every hover-only control at once, for screenshots (nobody hovers in one): herdr-app do kodr-chat.hovers
         else if (c === "hovers") { this.hovers = !this.hovers; cx.notify(); }
         else if (c === "notify-toggle") this.toggleNotify(cx);
+        // The look from a key or script: kodr-chat.size-<s|m|l>, kodr-chat.font-<default|system|mono>.
+        else if (c.startsWith("size-") && SIZES.some(([k]) => k === c.slice(5))) { setShared("kodr.chat.size", c.slice(5)); cx.notify(); }
+        else if (c.startsWith("font-") && FONTS.some(([k]) => k === c.slice(5))) { setShared("kodr.chat.font", c.slice(5)); cx.notify(); }
         // Ctrl+F's bar from a script, in the chat of one terminal only (never every open chat):
         // kodr-chat.find:<terminal>:<query>, find-next:<terminal>, find-prev:<terminal>, find-close:<terminal>.
         // The composer from a script, for screenshots of its menus: kodr-chat.compose:<terminal>:<text>, menu-down:<terminal>.
@@ -455,7 +459,7 @@ export default class KodrChat extends View {
   copyChip(key, text, t, bg) {
     const done = this.copied === key;
     return div().id(key).px(6).h(20).flex().flex_none().gap(4).items_center().rounded(3).border_1().border_color(t.border)
-      .bg(bg).text_size(12.5).text_color(done ? t.foreground : t.muted).cursor_pointer()
+      .bg(bg).text_size(ts(12.5)).text_color(done ? t.foreground : t.muted).cursor_pointer()
       .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.copy(key, text, cx))
       .child(svg(icon(done ? "check" : "copy")).size(12)).child(done ? "Copied" : "Copy");
   }
@@ -606,10 +610,10 @@ export default class KodrChat extends View {
         else return;
         cx.stop_propagation();
       })
-      .child(h_flex().w_full().max_w(MAX_W).gap(8).items_center().text_size(13)
+      .child(h_flex().w_full().max_w(MAX_W).gap(8).items_center().text_size(ts(13))
         .child(svg(icon("search")).size(13).flex_none().text_color(t.dim))
         .child(div().flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(4).border_1().border_color(this.findQ && !n ? t.blocked : t.border)
-          .bg(t.background).text_color(t.foreground).child(Input.new(this.findBox).w_full().text_size(13.5)))
+          .bg(t.background).text_color(t.foreground).child(Input.new(this.findBox).w_full().text_size(ts(13.5))))
         .child(div().flex_none().min_w(64).text_color(n || !this.findQ ? t.muted : t.blocked).child(count))
         .child(step("find-prev", "chevron-up", -1))
         .child(step("find-next", "chevron-down", 1))
@@ -658,7 +662,7 @@ export default class KodrChat extends View {
     return h_flex().id(`uw${i}`).w_full().justify_end().items_center().gap(8).mt(i ? 32 : 8).mb(12)
       .when(canFork, (el) => el.on_hover((h, cx) => { if (h) this.hover = `u${i}`; else if (this.hover === `u${i}`) this.hover = null; cx.notify(); }))
       .when(over, (el) => el.child(div().id(`fk${i}`).flex_none().px(8).h(24).flex().gap(5).items_center()
-        .rounded(5).border_1().border_color(t.border).text_size(12.5).text_color(t.muted).cursor_pointer()
+        .rounded(5).border_1().border_color(t.border).text_size(ts(12.5)).text_color(t.muted).cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.fork(r, cx))
         .child(svg(icon("fork")).size(12)).child(this.forking ? "Forking…" : "Fork from here")))
       .child(v_flex().id(`u${i}`).max_w(720).px(16).py(12).gap(8)
@@ -666,7 +670,7 @@ export default class KodrChat extends View {
       .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(3).border_1().border_color(t.border)))))
       .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, this.marked(r.text, i)).selectable()))
-      .when(Boolean(pending), (el) => el.child(div().text_size(12.5).text_color(t.dim)
+      .when(Boolean(pending), (el) => el.child(div().text_size(ts(12.5)).text_color(t.dim)
         .child(pending.queued ? "Queued. Claude reads it after its current step." : "Sending…"))));
   }
 
@@ -683,7 +687,7 @@ export default class KodrChat extends View {
     return div().id(key).relative().my(6).when(b.indent > 0, (el) => el.ml(22))
       .child(TextView.markdown(`${key}m`, fenced(b)).selectable())
       .child(h_flex().absolute().top(12).right(6).gap(8).items_center()
-        .when(Boolean(b.lang), (el) => el.child(div().text_size(12).text_color(t.dim).child(b.lang)))
+        .when(Boolean(b.lang), (el) => el.child(div().text_size(ts(12)).text_color(t.dim).child(b.lang)))
         .child(this.copyChip(key, b.code, t, t.background)));
   }
 
@@ -702,15 +706,15 @@ export default class KodrChat extends View {
   // A tool's open body: its change, the agent's brief, or its output.
   body(r, t, mono) {
     const card = v_flex().ml(26).mb(6).rounded(4).border_1().border_color(t.border).overflow_hidden();
-    if (r.diff) return card.child(div().px(10).py(6).bg(t.chrome).border_b(1).border_color(t.border).font_family(mono).text_size(13).text_color(t.muted).child(r.summary))
+    if (r.diff) return card.child(div().px(10).py(6).bg(t.chrome).border_b(1).border_color(t.border).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary))
       .child(diffView(r.diff, t, mono))
-      .when(r.state === "error" && Boolean(r.output), (el) => el.child(div().px(10).py(8).border_t(1).border_color(t.border).font_family(mono).text_size(13).text_color(t.blocked).child(r.output)));
+      .when(r.state === "error" && Boolean(r.output), (el) => el.child(div().px(10).py(8).border_t(1).border_color(t.border).font_family(mono).text_size(ts(13)).text_color(t.blocked).child(r.output)));
     if (r.name === "ExitPlanMode" && r.detail?.plan) return card.child(div().px(14).py(10).child(TextView.markdown(`pl-${r.id}`, r.detail.plan).selectable()));
-    if ((r.name === "Task" || r.name === "Agent") && r.detail?.prompt) card.child(div().px(10).py(8).bg(t.chrome).border_b(1).border_color(t.border).text_size(13).text_color(t.muted).child(r.detail.prompt));
+    if ((r.name === "Task" || r.name === "Agent") && r.detail?.prompt) card.child(div().px(10).py(8).bg(t.chrome).border_b(1).border_color(t.border).text_size(ts(13)).text_color(t.muted).child(r.detail.prompt));
     else card.child(h_flex().px(10).py(6).gap(8).items_start().bg(t.chrome).border_b(1).border_color(t.border)
-      .child(div().flex_1().min_w(0).font_family(mono).text_size(13).text_color(t.muted).child(r.summary))
+      .child(div().flex_1().min_w(0).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary))
       .when(Boolean(r.summary), (el) => el.child(this.copyChip(`ct-${r.id}`, r.summary, t, t.background))));
-    return card.child(div().px(10).py(8).font_family(mono).text_size(13).text_color(r.state === "error" ? t.blocked : t.muted)
+    return card.child(div().px(10).py(8).font_family(mono).text_size(ts(13)).text_color(r.state === "error" ? t.blocked : t.muted)
       .child(r.output || (r.state === "running" ? "Running…" : "No output")));
   }
 
@@ -718,15 +722,15 @@ export default class KodrChat extends View {
     return v_flex().ml(26).my(6).rounded(4).border_1().border_color(t.blocked).bg(t.chrome).shadow_sm().overflow_hidden()
       .child(h_flex().px(12).py(9).gap(8).items_center()
         .child(svg(icon("shield")).size(14).flex_none().text_color(t.blocked))
-        .child(div().flex_1().text_size(13.5).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`)))
+        .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`)))
       .child(r.diff
-        ? v_flex().border_t(1).border_color(t.border).child(div().px(10).py(6).font_family(mono).text_size(13).text_color(t.muted).child(r.summary)).child(diffView(r.diff, t, mono))
-        : div().px(12).pb(10).font_family(mono).text_size(13).text_color(t.muted).child(r.summary))
+        ? v_flex().border_t(1).border_color(t.border).child(div().px(10).py(6).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary)).child(diffView(r.diff, t, mono))
+        : div().px(12).pb(10).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary))
       .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.border)
         .child(button(`allow-${r.id}`, "Allow", t, "primary", (cx) => this.answer(r.ask.id, ALLOW, cx)))
         .child(button(`deny-${r.id}`, "Deny", t, "plain", (cx) => this.answer(r.ask.id, DENY, cx)))
         .child(div().flex_1())
-        .child(div().text_size(12.5).text_color(t.dim).child("or answer in the terminal")));
+        .child(div().text_size(ts(12.5)).text_color(t.dim).child("or answer in the terminal")));
   }
 
   tool(r, t) {
@@ -741,15 +745,15 @@ export default class KodrChat extends View {
     const note = r.ask?.state === "done" ? r.ask : null;
     const special = asking && (r.name === "AskUserQuestion" || r.name === "ExitPlanMode");
     return v_flex().id(`tool-${r.id}`)
-      .child(h_flex().id(`tl-${r.id}`).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(13.5)
+      .child(h_flex().id(`tl-${r.id}`).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(ts(13.5))
         // A hit tints the line (the solid current colour hides its text); the current one gets an outline too.
         .when(Boolean(mark), (el) => el.bg(MARK.hit)).when(mark === MARK.current, (el) => el.border_1().border_color(MARK.current)).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(r.id, cx))
         .child(svg(icon(TOOL_ICON[r.name] ?? "tool")).size(14).flex_none().text_color(t.dim))
         .child(div().flex_none().text_color(t.muted).child(verb))
-        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(13).text_color(t.dim)
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(ts(13)).text_color(t.dim)
           .child(/\n/.test(object ?? "") ? `${object.split("\n")[0].trimEnd()} …` : object))
-        .when(Boolean(note), (el) => el.child(div().flex_none().text_size(12.5).text_color(note.declined ? t.blocked : t.dim).child(note.note)))
-        .when(Boolean(state), (el) => el.child(div().flex_none().text_size(12.5).text_color(state[1]).child(state[0])))
+        .when(Boolean(note), (el) => el.child(div().flex_none().text_size(ts(12.5)).text_color(note.declined ? t.blocked : t.dim).child(note.note)))
+        .when(Boolean(state), (el) => el.child(div().flex_none().text_size(ts(12.5)).text_color(state[1]).child(state[0])))
         .when(!state && !note && r.state === "ok", (el) => el.child(svg(icon("check")).size(13).flex_none().text_color(t.dim)))
         .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
       .when(open && !special, (el) => el.child(this.body(r, t, mono)))
@@ -763,12 +767,12 @@ export default class KodrChat extends View {
   thought(r, t) {
     const key = `th${r._i}`, open = this.open.has(key) || this.findList[this.findAt] === r._i;
     return v_flex().id(key)
-      .child(h_flex().id(`${key}h`).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(13.5)
+      .child(h_flex().id(`${key}h`).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(ts(13.5))
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
         .child(svg(icon("sparkle")).size(14).flex_none().text_color(t.dim))
         .child(div().flex_1().min_w(0).truncate().italic().text_color(t.muted).child(open ? "Thinking" : r.text.replace(/\s+/g, " ")))
         .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
-      .when(open, (el) => el.child(div().ml(26).mb(6).text_size(13.5).text_color(t.muted).child(TextView.markdown(`${key}m`, this.marked(r.text, r._i)).selectable())));
+      .when(open, (el) => el.child(div().ml(26).mb(6).text_size(ts(13.5)).text_color(t.muted).child(TextView.markdown(`${key}m`, this.marked(r.text, r._i)).selectable())));
   }
 
   // Tool calls and the thinking between them. Three or more finished calls fold into one line; a call
@@ -784,11 +788,11 @@ export default class KodrChat extends View {
     const key = `g-${calls(group)[0].id}`, open = this.open.has(key);
     const failed = group.filter((r) => r.state === "error" && !r.ask?.declined).length;
     const edits = group.filter((r) => r.diff).length;
-    const fold = h_flex().id(key).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(13.5)
+    const fold = h_flex().id(key).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(ts(13.5))
       .text_color(t.dim).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
       .child(svg(icon("tool")).size(14).flex_none())
       .child(div().flex_1().child(`${calls(group).length} tool calls${edits ? ` · ${edits} edit${edits > 1 ? "s" : ""}` : ""}`))
-      .when(failed > 0, (el) => el.child(div().text_size(12.5).text_color(t.blocked).child(`${failed} failed`)))
+      .when(failed > 0, (el) => el.child(div().text_size(ts(12.5)).text_color(t.blocked).child(`${failed} failed`)))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
     return open ? v_flex().child(fold).child(list()) : fold;
   }
@@ -805,7 +809,7 @@ export default class KodrChat extends View {
       .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => onClick(cx))
       .when(Boolean(glyph), (el) => el.child(svg(icon(glyph)).size(12))).child(label);
     const copied = this.copied === `cr${i}`;
-    return h_flex().id(`e${i}`).h(26).mt(6).gap(6).items_center().text_size(12.5).text_color(t.dim)
+    return h_flex().id(`e${i}`).h(26).mt(6).gap(6).items_center().text_size(ts(12.5)).text_color(t.dim)
       .child(parts.join(" · "))
       .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(`· ${checks[0]}`)))
       .when(Boolean(r.checkpoint) && !carded, (el) => el.child(div().id(`rv${i}`).ml(4).px(6).h(18).flex().items_center().rounded(3).cursor_pointer()
@@ -824,8 +828,8 @@ export default class KodrChat extends View {
     return v_flex().id("live").ml(4).mt(2).mb(4).pl(12).gap(3).border_l(2).border_color(t.working)
       .child(h_flex().gap(8).items_center()
         .child(div().w(7).h(13).flex_none().bg(t.working).loop("opacity", { from: 0.15, to: 1, period: 1060 }))
-        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12.5).text_color(t.muted).child(live?.spin ?? "Working")))
-      .when(Boolean(now), (el) => el.child(div().max_h(54).overflow_hidden().font_family(mono).text_size(12.5).text_color(t.dim).child(now)));
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(ts(12.5)).text_color(t.muted).child(live?.spin ?? "Working")))
+      .when(Boolean(now), (el) => el.child(div().max_h(54).overflow_hidden().font_family(mono).text_size(ts(12.5)).text_color(t.dim).child(now)));
   }
 
   // The work inside a turn, as before the fold: narration, thinking and tool calls, three or more finished calls folded.
@@ -833,7 +837,7 @@ export default class KodrChat extends View {
     const out = [];
     for (let k = 0; k < rows.length; k++) {
       const r = rows[k];
-      if (r.kind === "text") out.push(div().id(`n${r._i}`).py(3).text_size(13.5).text_color(t.muted).child(this.reply(r, r._i, t)));
+      if (r.kind === "text") out.push(div().id(`n${r._i}`).py(3).text_size(ts(13.5)).text_color(t.muted).child(this.reply(r, r._i, t)));
       else if (r.kind === "tool" || r.kind === "thinking") {
         const group = [r];
         while (rows[k + 1]?.kind === "tool" || rows[k + 1]?.kind === "thinking") group.push(rows[++k]);
@@ -854,20 +858,20 @@ export default class KodrChat extends View {
     const add = item.files.reduce((n, f) => n + f.add, 0), del = item.files.reduce((n, f) => n + f.del, 0);
     const mono = settings().font_family ?? "monospace", key = `fc${item.at}`, all = this.open.has(key), MAX = 5;
     const shown = all ? item.files : item.files.slice(0, MAX);
-    const nums = (a, d) => h_flex().gap(6).flex_none().font_family(mono).text_size(12.5)
+    const nums = (a, d) => h_flex().gap(6).flex_none().font_family(mono).text_size(ts(12.5))
       .child(div().text_color(t.ansi2).child(`+${a}`)).child(div().text_color(t.ansi1).child(`−${d}`));
     return v_flex().id(key).mt(10).rounded(6).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
       .child(h_flex().h(34).px(12).gap(10).items_center().border_b(1).border_color(t.border)
-        .child(div().text_size(13.5).text_color(t.foreground).child(`${item.files.length} changed file${item.files.length === 1 ? "" : "s"}`))
+        .child(div().text_size(ts(13.5)).text_color(t.foreground).child(`${item.files.length} changed file${item.files.length === 1 ? "" : "s"}`))
         .child(nums(add, del)).child(div().flex_1())
         .when(Boolean(item.end?.checkpoint), (el) => el.child(div().id(`fr${item.at}`).px(8).h(22).flex().items_center().rounded(4).cursor_pointer()
-          .text_size(13).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →"))))
+          .text_size(ts(13)).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →"))))
       .children(shown.map((f, k) => h_flex().id(`ff${item.at}-${k}`).h(26).px(12).gap(10).items_center()
         .child(svg(icon("file")).size(13).flex_none().text_color(t.dim))
-        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(12.5).text_color(t.muted).child(this.short(f.file)))
+        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(ts(12.5)).text_color(t.muted).child(this.short(f.file)))
         .child(nums(f.add, f.del))))
       .when(item.files.length > MAX, (el) => el.child(div().id(`fm${item.at}`).h(26).px(12).flex().items_center().cursor_pointer()
-        .text_size(12.5).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.toggle(key, cx))
+        .text_size(ts(12.5)).text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.toggle(key, cx))
         .child(all ? "Show fewer" : `${item.files.length - MAX} more`)));
   }
 
@@ -880,7 +884,7 @@ export default class KodrChat extends View {
     return h_flex().id(`pics${item.at}`).mt(6).mb(2).gap(10).flex_wrap().items_start()
       .children(pics.flatMap((r) => r.images.map((p, k) => v_flex().id(`pic${r._i}-${k}`).gap(4).max_w(360)
         .child(image(p).id(`pim${r._i}-${k}`).h(200).max_w(360).rounded(4).border_1().border_color(t.border))
-        .child(div().max_w(360).truncate().font_family(mono).text_size(12).text_color(t.dim).child(`${this.label(r)[0]} ${this.short(r.summary ?? "")}`)))));
+        .child(div().max_w(360).truncate().font_family(mono).text_size(ts(12)).text_color(t.dim).child(`${this.label(r)[0]} ${this.short(r.summary ?? "")}`)))));
   }
 
   // One turn the way the terminal folds it: "Worked for 1m 32s · 6 tool calls ›", the answer, its files.
@@ -892,7 +896,7 @@ export default class KodrChat extends View {
     const started = this.rowsCache?.[item.at - 1]?.kind === "user" ? Date.parse(this.rowsCache[item.at - 1].at ?? "") : NaN;
     const ms = live ? (Number.isFinite(started) ? Date.now() - started : null) : item.end?.ms;
     const busy = item.work.length > 0 || live;
-    const header = h_flex().id(key).h(32).gap(6).items_center().rounded(4).cursor_pointer().text_size(13.5).text_color(t.dim)
+    const header = h_flex().id(key).h(32).gap(6).items_center().rounded(4).cursor_pointer().text_size(ts(13.5)).text_color(t.dim)
       .hover((s) => s.text_color(t.muted)).on_click((_e, cx) => this.toggle(key, cx))
       .child(div().child(summary(item, ms, live)))
       .when(item.stats.failed > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${item.stats.failed} failed`)))
@@ -923,7 +927,7 @@ export default class KodrChat extends View {
     const out = items.map((x, n) => {
       if (x.kind === "user") return [`u${x.i}`, this.user(x.row, x.i, t), false];
       if (x.kind === "aside") return [`a${x.i}`, x.row.kind === "yap" ? yapRow(this, x.row, x.i, t) : x.row.kind === "crew" ? crewRow(x.row, x.i, t)
-        : h_flex().id(`n${x.i}`).h(24).gap(8).items_center().text_size(12.5).text_color(t.dim)
+        : h_flex().id(`n${x.i}`).h(24).gap(8).items_center().text_size(ts(12.5)).text_color(t.dim)
           .child(div().h(1).w(16).bg(t.border)).child(x.row.text).child(div().h(1).flex_1().bg(t.border)), x.i >= this.newFrom];
       const live = working && n === lastTurn && !x.end && n === items.length - 1;
       return [`t${x.at}`, this.turnView(x, t, live), x.at >= this.newFrom];
@@ -935,31 +939,47 @@ export default class KodrChat extends View {
 
   modeMenuView(t) {
     const cur = this.view?.mode;
-    return v_flex().id("mode-menu").mb(6).py(4).w(360).rounded(4).border_1().border_color(t.border).bg(t.popover)
-      .child(div().px(10).pt(4).pb(6).text_size(12.5).text_color(t.dim).child("Permissions"))
+    return v_flex().id("mode-menu").mb(6).py(4).w(ts(410)).rounded(4).border_1().border_color(t.border).bg(t.popover)
+      .child(div().px(10).pt(4).pb(6).text_size(ts(12.5)).text_color(t.dim).child("Permissions"))
       .children(MODES.map((m) => h_flex().id(`mm-${m.id}`).px(10).py(6).gap(10).items_start().cursor_pointer()
         .when(m.id === cur, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.setMode(m.id, cx))
         .child(div().w(14).pt(1).flex_none().child(m.id === cur ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
         .child(v_flex().flex_1().gap(1)
-          .child(div().text_size(13.5).text_color(m.id === "bypass" ? t.blocked : t.foreground).child(m.label))
-          .child(div().text_size(12.5).text_color(t.dim).child(m.desc)))))
-      .child(div().px(10).pt(6).pb(4).text_size(12).text_color(t.dim).child("Same as Shift+Tab in the terminal"))
+          .child(div().text_size(ts(13.5)).text_color(m.id === "bypass" ? t.blocked : t.foreground).child(m.label))
+          .child(div().text_size(ts(12.5)).text_color(t.dim).child(m.desc)))))
+      .child(div().px(10).pt(6).pb(4).text_size(ts(12)).text_color(t.dim).child("Same as Shift+Tab in the terminal"))
       .child(div().mt(4).h(1).bg(t.border))
-      .child(div().px(10).pt(8).pb(6).text_size(12.5).text_color(t.dim).child("Chat"))
+      .child(div().px(10).pt(8).pb(6).text_size(ts(12.5)).text_color(t.dim).child("Chat"))
       .child(h_flex().id("opt-fork").px(10).py(6).gap(10).items_start().cursor_pointer().hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.toggleFork(cx))
         .child(div().w(14).pt(1).flex_none().child(this.forkOn() ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
         .child(v_flex().flex_1().gap(1)
-          .child(div().text_size(13.5).text_color(t.foreground).child("Fork from a message"))
-          .child(div().text_size(12.5).text_color(t.dim).child("Branch at any of your messages, in a new tab"))))
+          .child(div().text_size(ts(13.5)).text_color(t.foreground).child("Fork from a message"))
+          .child(div().text_size(ts(12.5)).text_color(t.dim).child("Branch at any of your messages, in a new tab"))))
       .child(h_flex().id("opt-notify").px(10).py(6).gap(10).items_start().cursor_pointer().hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.toggleNotify(cx))
         .child(div().w(14).pt(1).flex_none().child(this.notifyOn() ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
         .child(v_flex().flex_1().gap(1)
-          .child(div().text_size(13.5).text_color(t.foreground).child("Desktop notifications"))
-          .child(div().text_size(12.5).text_color(t.dim).child("When a Claude needs you and Herdr isn't in front"))))
-      .child(this.spaceNotifyRow(t));
+          .child(div().text_size(ts(13.5)).text_color(t.foreground).child("Desktop notifications"))
+          .child(div().text_size(ts(12.5)).text_color(t.dim).child("When a Claude needs you and Herdr isn't in front"))))
+      .child(this.spaceNotifyRow(t))
+      .child(this.choiceRow("opt-size", "Text size", "kodr.chat.size", "m", SIZES, t))
+      .child(this.choiceRow("opt-font", "Font", "kodr.chat.font", "default", FONTS, t));
+  }
+
+  // A chat look option as segments (shared, so every chat follows).
+  choiceRow(id, label, key, fallback, choices, t) {
+    const cur = shared(key) ?? fallback;
+    const seg = ([k, name]) => div().id(`${id}-${k}`).px(8).h(22).flex().items_center().text_size(ts(12.5))
+      .when(k === cur, (el) => el.bg(t.selected).text_color(t.foreground))
+      .when(k !== cur, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { setShared(key, k); cx.notify(); }))
+      .child(name);
+    return h_flex().id(id).px(10).py(6).gap(10).items_center()
+      .child(div().w(14).flex_none())
+      .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child(label))
+      .child(h_flex().flex_none().rounded(3).border_1().border_color(t.border).overflow_hidden().children(choices.map(seg)));
   }
 
   // Notifications for this chat's space: All (needs you and done), Needs me (permissions, questions), Off.
@@ -969,7 +989,7 @@ export default class KodrChat extends View {
     const space = a?.space ?? focused()?.space;
     if (!space) return div();
     const levels = shared("kodr.notify.spaces") ?? {}, cur = NOTIFY_LEVELS.some(([k]) => k === levels[space]) ? levels[space] : "all";
-    const seg = ([k, label]) => div().id(`nl-${k}`).px(8).h(22).flex().items_center().text_size(12.5)
+    const seg = ([k, label]) => div().id(`nl-${k}`).px(8).h(22).flex().items_center().text_size(ts(12.5))
       .when(k === cur, (el) => el.bg(t.selected).text_color(t.foreground))
       .when(k !== cur, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { setShared("kodr.notify.spaces", { ...(shared("kodr.notify.spaces") ?? {}), [space]: k }); cx.notify(); }))
@@ -977,8 +997,8 @@ export default class KodrChat extends View {
     return h_flex().id("opt-space-notify").px(10).py(6).gap(10).items_center()
       .child(div().w(14).flex_none())
       .child(v_flex().flex_1().gap(1)
-        .child(div().text_size(13.5).text_color(t.foreground).child(`Notifications in ${a?.space_name ?? "this space"}`))
-        .child(div().text_size(12.5).text_color(t.dim).child({ all: "Needs you, and done", needs: "Only when a Claude needs you", off: "None from this space" }[cur])))
+        .child(div().text_size(ts(13.5)).text_color(t.foreground).child(`Notifications in ${a?.space_name ?? "this space"}`))
+        .child(div().text_size(ts(12.5)).text_color(t.dim).child({ all: "Needs you, and done", needs: "Only when a Claude needs you", off: "None from this space" }[cur])))
       .child(h_flex().flex_none().rounded(3).border_1().border_color(t.border).overflow_hidden().children(NOTIFY_LEVELS.map(seg)));
   }
 
@@ -991,25 +1011,25 @@ export default class KodrChat extends View {
         .when(i === index, (el) => el.bg(t.selected)).when(i !== index, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { this.menu.index = i; this.accept(cx); })
         .child(svg(icon(kind === "/" ? "slash" : kind === "$" ? "sparkle" : "file")).size(13).flex_none().text_color(t.dim))
-        .child(div().flex_none().max_w(320).truncate().text_size(13.5).text_color(t.foreground).child(kind === "@" ? it.label : `${kind}${it.label}`))
-        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.dim).child(it.desc))
-        .when(Boolean(it.tag) && it.tag !== "skill", (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(it.tag)))));
+        .child(div().flex_none().max_w(320).truncate().text_size(ts(13.5)).text_color(t.foreground).child(kind === "@" ? it.label : `${kind}${it.label}`))
+        .child(div().flex_1().min_w(0).truncate().text_size(ts(13)).text_color(t.dim).child(it.desc))
+        .when(Boolean(it.tag) && it.tag !== "skill", (el) => el.child(div().flex_none().text_size(ts(12)).text_color(t.dim).child(it.tag)))));
   }
 
   // What Enter does while Claude works: Queue or Steer (remembered; Ctrl+Enter does the other).
   enterSwitch(t) {
     const steer = this.steersByDefault();
-    const seg = (id, label, on, value) => div().id(id).px(8).h(20).flex().items_center().text_size(12.5)
+    const seg = (id, label, on, value) => div().id(id).px(8).h(20).flex().items_center().text_size(ts(12.5))
       .when(on, (el) => el.bg(t.selected).text_color(t.foreground))
       .when(!on, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { setShared("kodr.chat.enter", value); cx.notify(); }))
       .child(label);
     return h_flex().id("enter-mode").mr(4).gap(6).items_center()
-      .child(div().text_size(12).text_color(t.dim).child("Enter"))
+      .child(div().text_size(ts(12)).text_color(t.dim).child("Enter"))
       .child(h_flex().rounded(3).border_1().border_color(t.border).overflow_hidden()
         .child(seg("em-q", "Queue", !steer, "queue"))
         .child(seg("em-s", "Steer", steer, "steer")))
-      .child(div().text_size(12).text_color(t.dim).child(`Ctrl+Enter ${steer ? "queues" : "steers"}`));
+      .child(div().text_size(ts(12)).text_color(t.dim).child(`Ctrl+Enter ${steer ? "queues" : "steers"}`));
   }
 
   composer(t, status) {
@@ -1021,7 +1041,7 @@ export default class KodrChat extends View {
       .when(Boolean(this.yap) && !this.menu && !this.modeMenu, (el) => el.child(yapStrip(this, t)))
       .when(Boolean(this.view?.todos?.length) && !this.menu && !this.modeMenu, (el) => el.child(todosPanel(this, this.view.todos, t)))
       .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(4).border_1().border_color(t.border).bg(t.chrome)
-        .text_size(13).text_color(t.muted).child(div().flex_1().child(this.modeNote))
+        .text_size(ts(13)).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))
       .child(v_flex().id("composer").rounded(8).border_1().border_color(this.typing ? t.accent : t.border).bg(t.surface).shadow_md()
         // Pasted images, before sending: a thumbnail each (a chip while the copy is still being made).
@@ -1030,20 +1050,20 @@ export default class KodrChat extends View {
             ? image(im.path).id(`pi${k}`).h(64).max_w(160).rounded(3).border_1().border_color(t.border)
             : h_flex().id(`pi${k}`).h(64).w(88).items_center().justify_center().rounded(3).border_1().border_color(t.border).text_color(t.dim)
                 .child(svg(icon("image")).size(16))))
-          .child(div().pb(2).text_size(12.5).text_color(t.dim).child(`In Claude's input · sent with your message`))))
+          .child(div().pb(2).text_size(ts(12.5)).text_color(t.dim).child(`In Claude's input · sent with your message`))))
         .child(div().id("editor").px(16).pt(14).pb(8).on_key_down((e, cx) => this.onKey(e, cx))
           .when(Boolean(this.menu) && !this.modeMenu, (el) => el.key_context("KodrMenu"))
           .on_action("kodr_menu_up", (_e, cx) => this.menuMove(-1, cx))
           .on_action("kodr_menu_down", (_e, cx) => this.menuMove(1, cx))
           .on_action("kodr_menu_pick", (_e, cx) => { if (this.menu) this.accept(cx); })
           .on_action("kodr_menu_close", (_e, cx) => { this.menu = null; cx.notify(); }).on_modifiers_changed((e) => { this.mods = e.modifiers; })
-          .child(Textarea.new(this.input).w_full().text_size(15).text_color(t.foreground)))
+          .child(Textarea.new(this.input).w_full().text_size(ts(15)).text_color(t.foreground)))
         .child(h_flex().h(42).px(8).pb(2).gap(2).items_center()
           .child(this.iconButton("at", "at", t, (cx) => this.insert("@", cx)))
           .child(this.iconButton("slash", "slash", t, (cx) => this.insert("/", cx)))
           .child(this.iconButton("skill", "sparkle", t, (cx) => this.insert("$", cx)))
           .when(Boolean(mode), (el) => el.child(div().id("mode").ml(4).px(8).h(24).flex().gap(6).items_center().rounded(4).cursor_pointer()
-            .text_size(13).text_color(mode === "bypass" ? t.blocked : mode === "manual" ? t.muted : t.foreground)
+            .text_size(ts(13)).text_color(mode === "bypass" ? t.blocked : mode === "manual" ? t.muted : t.foreground)
             .when(this.modeMenu, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
             .on_click((_e, cx) => { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); })
             .child(svg(icon("shield")).size(13))
@@ -1051,7 +1071,7 @@ export default class KodrChat extends View {
             .child(svg(icon("chevron-down")).size(11).text_color(t.dim))))
           .child(div().flex_1())
           .when(status === "working", (el) => el.child(this.enterSwitch(t)))
-          .child(div().id("model").px(8).h(26).flex().items_center().rounded(5).cursor_pointer().font_family(settings().font_family ?? "monospace").text_size(12.5).text_color(t.muted)
+          .child(div().id("model").px(8).h(26).flex().items_center().rounded(5).cursor_pointer().font_family(settings().font_family ?? "monospace").text_size(ts(12.5)).text_color(t.muted)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.insert("/model ", cx))
             .child(modelName(this.view?.model)))
           .when(busy, (el) => el.child(this.iconButton("stop", "stop", t, (cx) => this.interrupt(cx), true)))
@@ -1068,14 +1088,14 @@ export default class KodrChat extends View {
     const t = { ...base, border: base.selected, surface: base.raised };
     const status = v ? this.status() : "idle";
     if (!v) {
-      return v_flex().id("kodr-chat").size_full().items_center().justify_center().bg(t.background).text_color(t.dim).text_size(13.5)
+      return v_flex().id("kodr-chat").size_full().items_center().justify_center().bg(t.background).text_color(t.dim).text_size(ts(13.5))
         .child(this.error ? `Couldn't read this session: ${this.error}` : this.target ? "Loading the conversation…" : "Open a Claude terminal started with Kodr to see its chat.");
     }
     this.findSync(v.rows);
     this.findSet = new Set(this.findList);
     const items = this.rows(v.rows, t);
-    if (!items.length) items.push(["empty", v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(13.5)
-      .child(div().text_size(16).text_color(t.muted).child("Ask Claude anything"))
+    if (!items.length) items.push(["empty", v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(ts(13.5))
+      .child(div().text_size(ts(16)).text_color(t.muted).child("Ask Claude anything"))
       .child("/ commands · $ skills · @ files · paste an image")]);
     // Deft's block caret, pulsing natively.
     // Just sent, no turn yet: the live block on its own.
@@ -1083,7 +1103,7 @@ export default class KodrChat extends View {
     items.push(["bottom", div().id("bottom").h(16)]);
     if (this.seekRow != null && this.itemOfRow.has(this.seekRow)) { this.scroll.scroll_to_item(this.itemOfRow.get(this.seekRow)); this.seekRow = null; this.stick = false; }
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
-    return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(14.5).line_height("24px")
+    return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(ts(14.5)).line_height(`${Math.round(24 * zoom())}px`).when(Boolean(chatFont()), (el) => el.font_family(chatFont()))
       .on_drop((e, cx) => this.drop(e.paths, cx))
       // Ctrl+F from anywhere in the chat (the message box, the find box) opens find, or goes back to it.
       .track_focus(this.rootKeys)
@@ -1099,9 +1119,9 @@ export default class KodrChat extends View {
           .opacity(fresh ? this.fade() : 1).child(el))))
       .when(this.unseen && !this.follow, (el) => el.child(h_flex().flex_none().justify_center().pt(6)
         .child(div().id("jump").px(10).h(24).flex().gap(6).items_center().rounded(4).border_1().border_color(t.border).bg(t.chrome).shadow_sm()
-          .text_size(13).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.jump(cx))
+          .text_size(ts(13)).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.jump(cx))
           .child(svg(icon("chevron-down")).size(12)).child("Jump to latest"))))
-      .when(Boolean(this.error), (el) => el.child(div().px(20).py(4).text_size(12.5).text_color(t.blocked).child(this.error)))
+      .when(Boolean(this.error), (el) => el.child(div().px(20).py(4).text_size(ts(12.5)).text_color(t.blocked).child(this.error)))
       .child(v_flex().flex_none().px(28).pt(10).pb(16).items_center().child(this.composer(t, status)));
   }
 }
