@@ -54,8 +54,10 @@ export function yapStrip(view, t) {
   const conflicts = [...(y.self?.conflicts ?? []), ...peers.flatMap((p) => p.conflicts ?? [])];
   const waiting = y.self?.unanswered?.length ?? 0;
   const open = view.yapOpen;
+  // Alone, no claims, nothing waiting: nothing to say, so no strip.
+  if (!peers.length && !claims.length && !waiting && !conflicts.length) return div();
   const bits = [
-    peers.length ? `${peers.length} other session${peers.length > 1 ? "s" : ""}` : "alone in this repo",
+    peers.length ? `${peers.length} other session${peers.length > 1 ? "s" : ""}` : null,
     claims.length ? `${claims.length} claim${claims.length > 1 ? "s" : ""}` : null,
     waiting ? `${waiting} waiting on an answer` : null,
   ].filter(Boolean);

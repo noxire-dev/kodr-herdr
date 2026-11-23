@@ -20,7 +20,9 @@ export function diffView(lines, t, mono) {
 
 export function button(id, label, t, kind, onClick, disabled = false) {
   return div().id(id).px(10).h(24).flex().items_center().rounded(4).text_size(ts(13))
-    .when(disabled, (el) => el.text_color(t.dim).border_1().border_color(t.border))
+    // Disabled keeps its kind's look, faded: a waiting Answer still reads as the main button, not as Skip.
+    .when(disabled, (el) => el.opacity(0.4).when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground))
+      .when(kind !== "primary", (el) => el.border_1().border_color(t.border).text_color(t.muted)))
     .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => onClick(cx))
       .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground))
       .when(kind !== "primary", (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))))
@@ -51,13 +53,14 @@ export function questionCard(view, r, t) {
       }))
       .child(st.other.has(qi)
         ? Input.new(st.other.get(qi)).h(28).px(8).rounded(4).border_1().border_color(t.border).bg(t.background).text_size(ts(13.5))
-        : div().id(`qx-${qi}`).px(8).py(2).text_size(ts(13)).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        : div().id(`qx-${qi}`).h(28).px(8).flex().items_center().rounded(4).border_1().border_color(t.border).bg(t.background)
+            .text_size(ts(13.5)).text_color(t.dim).cursor_text().hover((s) => s.border_color(t.muted))
             .on_click((_e, cx) => view.otherAnswer(r.ask.id, qi, cx)).child("Something else…"))))
     .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.border)
       .child(button(`qa-${r.ask.id}`, "Answer", t, "primary", (cx) => view.answerQuestions(r, cx), !ready))
       .child(button(`qd-${r.ask.id}`, "Skip", t, "plain", (cx) => view.answer(r.ask.id, { behavior: "deny", message: "The person skipped the question." }, cx)))
       .child(div().flex_1())
-      .child(div().text_size(ts(12.5)).text_color(t.dim).child("or answer in the terminal")));
+      .child(view.terminalHint(t)));
 }
 
 // Claude's plan, to approve or send back. "Keep planning" sends the message box as feedback.
@@ -86,7 +89,7 @@ export function todosPanel(view, todos, t) {
     .child(h_flex().id("todos-head").h(30).px(10).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.todosOpen = !view.todosOpen; cx.notify(); })
       .child(svg(icon("list")).size(13).text_color(t.dim))
-      .child(div().flex_none().text_size(ts(13)).text_color(t.muted).child(`Plan ${done}/${todos.length}`))
+      .child(div().flex_none().text_size(ts(13)).text_color(t.muted).child(`Tasks ${done}/${todos.length}`))
       .child(div().flex_1().min_w(0).truncate().text_size(ts(13)).text_color(done === todos.length ? t.dim : t.foreground)
         .child(now ? now.activeForm ?? now.content : done === todos.length ? "All done" : ""))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).text_color(t.dim)))
@@ -95,7 +98,7 @@ export function todosPanel(view, todos, t) {
         const [mark, color] = TODO[x.status] ?? TODO.pending;
         return h_flex().id(`td${i}`).min_h(22).gap(8).items_center()
           .child(mark === "check" ? svg(icon("check")).size(12).flex_none().text_color(t[color])
-            : div().size(8).mx(2).flex_none().rounded(mark === "dot" ? 1 : 4).border_1().border_color(t[color]).when(mark === "dot", (el) => el.bg(t[color])))
+            : div().size(8).mx(2).flex_none().rounded(4).border_1().border_color(t[color]).when(mark === "dot", (el) => el.bg(t[color])))
           .child(div().flex_1().text_size(ts(13.5)).text_color(x.status === "completed" ? t.dim : t.foreground).child(x.content));
       }))));
 }

@@ -10,7 +10,7 @@ import { yapRow, yapStrip } from "./yap.js";
 import { crewRow } from "./crew.js";
 import { splitBlocks, fenced } from "./blocks.js";
 import { turns, summary } from "./turns.js";
-import { hits as findHits, findRe, markMarkdown, MARK } from "./find.js";
+import { hits as findHits, findRe, markMarkdown, countMarks, MARK } from "./find.js";
 import { ts, zoom, chatFont, codeFont, SIZES, FONTS } from "./size.js";
 
 const root = () => `${home()}/.kodr-herdr`;
@@ -41,7 +41,7 @@ const FADE_MS = 220;
 
 // "claude-haiku-5-5" → "Haiku 5.5"
 const modelName = (m) => {
-  if (!m) return "";
+  if (!m) return "Model"; // none in the transcript yet; a click still opens /model
   const [fam, ...v] = m.replace(/^claude-/, "").replace(/-\d{8}$/, "").split("-");
   return `${fam[0].toUpperCase()}${fam.slice(1)} ${v.join(".")}`.trim();
 };
@@ -273,13 +273,14 @@ export default class KodrChat extends View {
       else if (kind !== "@" && q.length > 2 && it.desc.toLowerCase().includes(q)) about.push(it);
     }
     const items = [...starts, ...has, ...about].slice(0, 200);
-    this.menu = items.length ? { kind, start: at - m[3].length - 1, end: at, items, index: 0 } : null;
+    // Nothing matches: the menu stays, saying so (keys pass through to the box).
+    this.menu = { kind, start: at - m[3].length - 1, end: at, items, index: 0 };
     this.menuSeek = true;
     cx.notify();
   }
 
   menuMove(step, cx) {
-    if (!this.menu) return;
+    if (!this.menu?.items.length) return;
     const n = this.menu.items.length;
     this.menu.index = (this.menu.index + step + n) % n;
     this.menuSeek = true;
@@ -287,6 +288,7 @@ export default class KodrChat extends View {
   }
 
   accept(cx) {
+    if (!this.menu?.items.length) { this.menu = null; cx.notify(); return; }
     const { kind, start, end, items, index } = this.menu;
     const text = this.input.value(), insert = `${kind}${items[index].label} `;
     this.input.set_value(text.slice(0, start) + insert + text.slice(end));
@@ -325,7 +327,7 @@ export default class KodrChat extends View {
     const k = e.keystroke;
     this.mods = e.modifiers ?? this.mods;
     if (k === "escape" && this.modeMenu) { this.modeMenu = false; cx.stop_propagation(); cx.notify(); return; }
-    if (this.menu) {
+    if (this.menu?.items.length) {
       if (k === "up" || k === "down") { this.menuMove(k === "up" ? -1 : 1, cx); cx.stop_propagation(); return; }
       if (k === "tab" || k === "enter") { this.accept(cx); cx.stop_propagation(); return; }
       if (k === "escape") { this.menu = null; cx.stop_propagation(); cx.notify(); return; }
@@ -565,7 +567,7 @@ export default class KodrChat extends View {
     const n = this.findList.length;
     if (!n) return;
     this.findAt = (this.findAt + dir + n) % n;
-    this.seekRow = this.findList[this.findAt];
+    this.seekRow = this.curRow();
     cx.notify();
   }
 
@@ -578,20 +580,23 @@ export default class KodrChat extends View {
     const same = this.findKey?.startsWith(base), was = this.findList[this.findAt];
     this.findKey = key;
     this.findList = findHits(rows, this.findQ);
-    const k = same ? this.findList.indexOf(was) : -1;
+    const k = same && was ? this.findList.findIndex((h) => h.i === was.i && h.k === was.k) : -1;
     this.findAt = k >= 0 ? k : this.findList.length - 1;
-    if (!same && this.findAt >= 0) this.seekRow = this.findList[this.findAt];
+    if (!same && this.findAt >= 0) this.seekRow = this.curRow();
     if (this.findList.length) this.follow = false;
   }
 
-  // The mark colour for row i's hits (brighter on the current one), or null.
+  // findList holds every match ({ i: row, k: its kth mark there }); the current one's row:
+  curRow() { return this.findList[this.findAt]?.i; }
+  // A row with hits: MARK.current when it holds the current one (a tool line is marked whole), else MARK.hit; or null.
   markIn(i) {
     if (!this.findSet?.has(i)) return null;
-    return this.findList[this.findAt] === i ? MARK.current : MARK.hit;
+    return this.curRow() === i ? MARK.current : MARK.hit;
   }
-  marked(md, i) {
-    const c = this.markIn(i);
-    return c ? markMarkdown(md, this.findQ, c) : md;
+  // Markdown of row i with its hits marked, the current one brighter; start: marks in the row's earlier blocks.
+  marked(md, i, start = 0) {
+    if (!this.findSet?.has(i)) return md;
+    return markMarkdown(md, this.findQ, MARK.hit, this.curRow() === i ? this.findList[this.findAt].k : -1, start);
   }
 
   findBar(t) {
@@ -677,10 +682,14 @@ export default class KodrChat extends View {
   // Prose as markdown; each fenced code block drawn on its own with a Copy button that's always there.
   // Copy and Quote for the whole reply sit on the turn's end line, never over the text.
   reply(r, i, t) {
+    let start = 0; // find numbers its marks across the reply's prose blocks
     return v_flex().id(`t${i}`).py(6).text_color(t.foreground)
-      .children(splitBlocks(r.text).map((b, k) => b.kind === "md"
-        ? TextView.markdown(`md${i}-${k}`, this.marked(b.text, i)).selectable()
-        : this.codeBlock(`cb${i}-${k}`, b, t)));
+      .children(splitBlocks(r.text).map((b, k) => {
+        if (b.kind !== "md") return this.codeBlock(`cb${i}-${k}`, b, t);
+        const md = this.marked(b.text, i, start);
+        if (this.findSet?.has(i)) start += countMarks(b.text, this.findQ);
+        return TextView.markdown(`md${i}-${k}`, md).selectable();
+      }));
   }
 
   codeBlock(key, b, t) {
@@ -730,7 +739,14 @@ export default class KodrChat extends View {
         .child(button(`allow-${r.id}`, "Allow", t, "primary", (cx) => this.answer(r.ask.id, ALLOW, cx)))
         .child(button(`deny-${r.id}`, "Deny", t, "plain", (cx) => this.answer(r.ask.id, DENY, cx)))
         .child(div().flex_1())
-        .child(div().text_size(ts(12.5)).text_color(t.dim).child("or answer in the terminal")));
+        .child(this.terminalHint(t)));
+  }
+
+  // "or answer in the terminal", on the first waiting card only (render resets it).
+  terminalHint(t) {
+    if (this.hinted) return div();
+    this.hinted = true;
+    return div().text_size(ts(12.5)).text_color(t.dim).child("or answer in the terminal");
   }
 
   tool(r, t) {
@@ -765,7 +781,7 @@ export default class KodrChat extends View {
   // Three or more finished tools in a row fold into one line; a tool still running or asking stays out.
   // Claude's thinking, as the terminal shows it: one muted line, the whole of it on a click.
   thought(r, t) {
-    const key = `th${r._i}`, open = this.open.has(key) || this.findList[this.findAt] === r._i;
+    const key = `th${r._i}`, open = this.open.has(key) || this.curRow() === r._i;
     return v_flex().id(key)
       .child(h_flex().id(`${key}h`).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(ts(13.5))
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
@@ -798,23 +814,25 @@ export default class KodrChat extends View {
   }
 
   // carded: the files card above already says what changed and links the review.
-  end(r, i, t, said, carded = false) {
+  // The turn's footer: its time (unless the Worked line says it), what it changed, checks, Review →; Copy and Quote on
+  // hover. The checkpoint sha stays out: Review → is the way to it.
+  end(r, i, t, said, carded = false, timed = false, hot = false) {
     const stat = carded ? "" : (r.stat || "")
       .replace(/(\d+) files? changed/, (_m, n) => `${n} file${n === "1" ? "" : "s"}`)
       .replace(/, (\d+) insertions?\(\+\)/, " +$1").replace(/, (\d+) deletions?\(-\)/, " −$1");
     const checks = { running: ["checks running", t.working], pass: ["checks pass", t.done], fail: ["checks failed", t.blocked] }[r.checks];
-    const parts = [r.ms != null ? `${(r.ms / 1000).toFixed(1)}s` : null, stat, r.checkpoint?.slice(0, 7)].filter(Boolean);
+    const parts = [r.ms != null && !timed ? `${(r.ms / 1000).toFixed(1)}s` : null, stat].filter(Boolean);
     if (!parts.length && !checks && !said) return div().id(`e${i}`).h(10);
     const act = (id, label, glyph, onClick) => div().id(id).px(6).h(18).flex().gap(4).items_center().rounded(3).cursor_pointer()
       .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => onClick(cx))
       .when(Boolean(glyph), (el) => el.child(svg(icon(glyph)).size(12))).child(label);
     const copied = this.copied === `cr${i}`;
     return h_flex().id(`e${i}`).h(26).mt(6).gap(6).items_center().text_size(ts(12.5)).text_color(t.dim)
-      .child(parts.join(" · "))
-      .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(`· ${checks[0]}`)))
+      .when(parts.length > 0, (el) => el.child(parts.join(" · ")))
+      .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(parts.length ? `· ${checks[0]}` : checks[0])))
       .when(Boolean(r.checkpoint) && !carded, (el) => el.child(div().id(`rv${i}`).ml(4).px(6).h(18).flex().items_center().rounded(3).cursor_pointer()
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →")))
-      .when(Boolean(said), (el) => el.child(div().flex_1())
+      .when(Boolean(said) && (hot || this.hovers || copied), (el) => el.child(div().flex_1())
         .child(act(`cr${i}`, copied ? "Copied" : "Copy", copied ? "check" : "copy", (cx) => this.copy(`cr${i}`, said.text, cx)))
         .child(act(`qt${i}`, "Quote", null, (cx) => this.quote(said.text, cx))));
   }
@@ -859,7 +877,7 @@ export default class KodrChat extends View {
     const mono = codeFont(), key = `fc${item.at}`, all = this.open.has(key), MAX = 5;
     const shown = all ? item.files : item.files.slice(0, MAX);
     const nums = (a, d) => h_flex().gap(6).flex_none().font_family(mono).text_size(ts(12.5))
-      .child(div().text_color(t.ansi2).child(`+${a}`)).child(div().text_color(t.ansi1).child(`−${d}`));
+      .when(a > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${a}`))).when(d > 0, (el) => el.child(div().text_color(t.ansi1).child(`−${d}`)));
     return v_flex().id(key).mt(10).rounded(6).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
       .child(h_flex().h(34).px(12).gap(10).items_center().border_b(1).border_color(t.border)
         .child(div().text_size(ts(13.5)).text_color(t.foreground).child(`${item.files.length} changed file${item.files.length === 1 ? "" : "s"}`))
@@ -890,19 +908,23 @@ export default class KodrChat extends View {
   // One turn the way the terminal folds it: "Worked for 1m 32s · 6 tool calls ›", the answer, its files.
   // While Claude works: the same line, open on the live block; a permission or question card never hides in the fold.
   turnView(item, t, live) {
-    const key = `wk${item.at}`, open = this.open.has(key) || item.work.some((r) => r._i === this.findList[this.findAt]);
+    const key = `wk${item.at}`, open = this.open.has(key) || item.work.some((r) => r._i === this.curRow());
     // Folded while it works too: what Claude last said about what it's doing, then the live block.
     const said = live && !open ? item.work.filter((r) => r.kind === "text").at(-1) : null;
     const started = this.rowsCache?.[item.at - 1]?.kind === "user" ? Date.parse(this.rowsCache[item.at - 1].at ?? "") : NaN;
     const ms = live ? (Number.isFinite(started) ? Date.now() - started : null) : item.end?.ms;
     const busy = item.work.length > 0 || live;
+    const inFold = new Set(item.work.map((r) => r._i)), hidden = this.findList.filter((h) => inFold.has(h.i)).length;
     const header = h_flex().id(key).h(32).gap(6).items_center().rounded(4).cursor_pointer().text_size(ts(13.5)).text_color(t.dim)
       .hover((s) => s.text_color(t.muted)).on_click((_e, cx) => this.toggle(key, cx))
+      // Folded over find hits: tinted, so a hit hidden inside still shows where it is.
       .child(div().child(summary(item, ms, live)))
+      .when(!open && hidden > 0, (el) => el.child(div().px(6).rounded(3).bg(MARK.hit).text_color(t.foreground).child(`${hidden} match${hidden === 1 ? "" : "es"}`)))
       .when(item.stats.failed > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${item.stats.failed} failed`)))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
     const answer = item.answer, pics = this.pictures(item, t);
     return v_flex().id(`turn${item.at}`).pt(6)
+      .on_hover((h, cx) => { if (h) this.hover = key; else if (this.hover === key) this.hover = null; cx.notify(); })
       .when(busy, (el) => el.child(header))
       .when(open && item.work.length > 0, (el) => el.child(div().ml(2).pl(10).border_l(1).border_color(t.border).child(this.work(item.work, t, live))))
       .when(!open && item.asks.length > 0, (el) => el.child(v_flex().children(item.asks.map((r) => this.tool(r, t)))))
@@ -911,7 +933,7 @@ export default class KodrChat extends View {
       .when(live, (el) => el.child(this.liveBlock(t, item.work.at(-1))))
       .when(Boolean(answer), (el) => el.child(div().pt(10).opacity(answer._i >= this.newFrom ? this.fade() : 1).child(this.reply(answer, answer._i, t))))
       .when(!live && item.files.length > 0, (el) => el.child(this.filesCard(item, t)))
-      .when(Boolean(item.end), (el) => el.child(this.end(item.end, item.end._i, t, answer, item.files.length > 0)));
+      .when(Boolean(item.end), (el) => el.child(this.end(item.end, item.end._i, t, answer, item.files.length > 0, busy && ms != null, this.hover === key)));
   }
 
   // [key, element, fresh] per item; the key is the item's first row, so it keeps its place as rows arrive,
@@ -919,7 +941,7 @@ export default class KodrChat extends View {
   rows(rows, t) {
     this.rowsCache = rows;
     this.firstUser = rows.findIndex((r) => r.kind === "user");
-    const items = turns(rows), working = this.status() === "working";
+    const working = this.status() === "working", items = turns(rows, working);
     const lastTurn = items.map((x) => x.kind).lastIndexOf("turn");
     // Which drawn item holds each row, so find can bring a hit into view.
     this.itemOfRow = new Map();
@@ -1005,15 +1027,19 @@ export default class KodrChat extends View {
   menuView(t) {
     const { kind, items, index } = this.menu;
     if (this.menuSeek) { this.menuScroll.scroll_to_item(index); this.menuSeek = false; }
+    // Tags only tell sources apart when the list mixes them (a skill among commands); built-ins go untagged.
+    const mixed = new Set(items.map((it) => it.tag)).size > 1;
     return v_flex().id("menu").mb(6).max_h(32 * 9 + 8).py(4).rounded(4).border_1().border_color(t.border).bg(t.popover)
       .overflow_y_scroll().track_scroll(this.menuScroll)
-      .children(items.map((it, i) => h_flex().id(`mi${i}`).h(32).flex_none().px(10).gap(10).items_center().cursor_pointer()
+      .when(!items.length, (el) => el.child(div().h(32).px(12).flex().items_center().text_size(ts(13.5)).text_color(t.dim)
+        .child(kind === "@" ? "No files match" : kind === "$" ? "No skills match" : "No commands match")))
+      .children(items.map((it, i) => h_flex().id(`mi${i}`).h(32).flex_none().px(12).gap(10).items_center().cursor_pointer()
         .when(i === index, (el) => el.bg(t.selected)).when(i !== index, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { this.menu.index = i; this.accept(cx); })
-        .child(svg(icon(kind === "/" ? "slash" : kind === "$" ? "sparkle" : "file")).size(13).flex_none().text_color(t.dim))
+        .when(kind === "@", (el) => el.child(svg(icon("file")).size(13).flex_none().text_color(t.dim)))
         .child(div().flex_none().max_w(320).truncate().text_size(ts(13.5)).text_color(t.foreground).child(kind === "@" ? it.label : `${kind}${it.label}`))
         .child(div().flex_1().min_w(0).truncate().text_size(ts(13)).text_color(t.dim).child(it.desc))
-        .when(Boolean(it.tag) && it.tag !== "skill", (el) => el.child(div().flex_none().text_size(ts(12)).text_color(t.dim).child(it.tag)))));
+        .when(mixed && Boolean(it.tag) && it.tag !== "built-in", (el) => el.child(div().flex_none().text_size(ts(12)).text_color(t.dim).child(it.tag)))));
   }
 
   // What Enter does while Claude works: Queue or Steer (remembered; Ctrl+Enter does the other).
@@ -1076,8 +1102,12 @@ export default class KodrChat extends View {
             .child(modelName(this.view?.model)))
           .when(busy, (el) => el.child(this.iconButton("stop", "stop", t, (cx) => this.interrupt(cx), true)))
           .child(busy && !this.input.value().trim() ? div()
-            : div().id("send").size(28).flex().items_center().justify_center().rounded(6).cursor_pointer()
+            : this.input.value().trim() || this.images.length
+              ? div().id("send").size(28).flex().items_center().justify_center().rounded(6).cursor_pointer()
                 .bg(t.accent).text_color(t.accent_foreground).hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.send(cx))
+                .child(svg(icon("send")).size(14))
+              // Nothing to send yet: the button rests, greyed.
+              : div().id("send").size(28).flex().items_center().justify_center().rounded(6).bg(t.hover).text_color(t.dim)
                 .child(svg(icon("send")).size(14)))));
   }
 
@@ -1091,12 +1121,15 @@ export default class KodrChat extends View {
       return v_flex().id("kodr-chat").size_full().items_center().justify_center().bg(t.background).text_color(t.dim).text_size(ts(13.5))
         .child(this.error ? `Couldn't read this session: ${this.error}` : this.target ? "Loading the conversation…" : "Open a Claude terminal started with Kodr to see its chat.");
     }
+    this.hinted = false;
     this.findSync(v.rows);
-    this.findSet = new Set(this.findList);
+    this.findSet = new Set(this.findList.map((h) => h.i));
     const items = this.rows(v.rows, t);
-    if (!items.length) items.push(["empty", v_flex().id("empty").mt(80).gap(6).items_center().text_color(t.dim).text_size(ts(13.5))
+    // Empty: one line in the middle of the pane (the box below already lists / $ @).
+    const empty = !items.length;
+    if (empty) items.push(["empty", v_flex().id("empty").gap(6).items_center().text_color(t.dim).text_size(ts(13.5))
       .child(div().text_size(ts(16)).text_color(t.muted).child("Ask Claude anything"))
-      .child("/ commands · $ skills · @ files · paste an image")]);
+      .child("Paste an image or drop a file to show it")]);
     // Deft's block caret, pulsing natively.
     // Just sent, no turn yet: the live block on its own.
     if (status === "working" && !this.liveShown) items.push(["working", div().id("working").pt(6).child(this.liveBlock(t, null))]);
@@ -1113,7 +1146,7 @@ export default class KodrChat extends View {
         this.openFind(cx);
       })
       .when(this.findOpen, (el) => el.child(this.findBar(t)))
-      .child(v_flex().id("thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(28).items_center()
+      .child(v_flex().id("thread").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).px(28).items_center().when(empty, (el) => el.justify_center())
         .on_scroll_wheel((e, cx) => this.wheel(e, cx))
         .children(items.map(([key, el, fresh]) => div().id(`row-${key}`).w_full().max_w(MAX_W)
           .opacity(fresh ? this.fade() : 1).child(el))))

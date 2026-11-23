@@ -37,9 +37,12 @@ console.log("blocks ok");
 import { hits, markMarkdown, rowText } from "./find.js";
 const rows = [{ kind: "user", text: "Where is the Fan curve?" }, { kind: "tool", summary: "Grep FanCurve", output: "app/Fans.cs" },
   { kind: "end", ms: 1 }, { kind: "text", text: "no match here" }, { kind: "thinking", text: "fan speed" }];
-assert.deepEqual(hits(rows, "fan"), [0, 1, 4]);
-assert.deepEqual(hits(rows, "a.c"), []); // the query is literal, not a pattern
-assert.deepEqual(hits(rows, "Fans.cs"), [1]);
+const at = (q, r = rows) => hits(r, q).map(({ i, k }) => `${i}.${k}`);
+assert.deepEqual(at("fan"), ["0.0", "1.0", "4.0"]);
+// Each match counts, a code block's don't (they aren't marked): "fan fan" + a fenced fan = 2 hits.
+assert.deepEqual(at("fan", [{ kind: "text", text: "fan and fan\n```\nfan\n```" }]), ["0.0", "0.1"]);
+assert.deepEqual(at("a.c"), []); // the query is literal, not a pattern
+assert.deepEqual(at("Fans.cs"), ["1.0"]);
 assert.deepEqual(hits(rows, ""), []);
 assert.equal(rowText({ kind: "end" }), "");
 const M = (s) => `<mark style="background-color: c">${s}</mark>`;
@@ -48,4 +51,8 @@ assert.equal(markMarkdown("- **fan** item", "fan", "c"), `- **${M("fan")}** item
 assert.equal(markMarkdown("see `fan.js` and [fan](http://x/fan)", "fan", "c"), `see ${M("`fan.js`")} and [${M("fan")}](http://x/fan)`);
 assert.equal(markMarkdown("```\nfan\n```\nfan", "fan", "c"), `\`\`\`\nfan\n\`\`\`\n${M("fan")}`);
 assert.equal(markMarkdown("| fan |", "fan", "c"), "| fan |");
+// The current match (numbered across the row from start) is the only bright one.
+const C = (x) => `<mark style="background-color: #f59e0bcc">${x}</mark>`;
+assert.equal(markMarkdown("fan fan", "fan", "c", 1), `${M("fan")} ${C("fan")}`);
+assert.equal(markMarkdown("fan", "fan", "c", 2, 2), C("fan"));
 console.log("blocks + find: ok");
