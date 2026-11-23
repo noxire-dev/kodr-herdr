@@ -8,6 +8,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 - In any Claude Code pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`). A Claude not
   started from Claude (Kodr) is attached on the way (`feed/kodr-attach.mjs`): chat works, but permission cards,
   checkpoints and checks need the Kodr hooks.
+- Herdr restarts lost terminals (its core restarted or updated, a reboot) as shells and never reruns their command.
+  When herdr starts, Kodr types `claude --resume <session>` (its launch) into each such shell whose Claude session
+  never ended and runs nowhere else, once per terminal and session, and says how many it resumed (`feed/kodr-resume.mjs`).
 - While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
   **Queue | Steer** switch says; Ctrl+Enter does the other.
 - The chat reads like the terminal folds it: your message as a bubble on the right, one "Worked for 1m 32s · 6 tool

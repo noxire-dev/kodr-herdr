@@ -22,6 +22,8 @@ agent's work needs before you trust it:
   an agent works each one in its own worktree, a fresh reviewer checks it, and merges pass your gate. The goal shows
   in the chat as one live card with each ticket's round and current step, and ends with the crew's report.
 - **Preview**: the dev servers running in your terminals, one key to open them.
+- **Sessions come back**: when Herdr loses its terminals (a reboot, a core update), it brings them back as plain shells.
+  Kodr resumes the Claude that was running in each one when Herdr starts.
 - **Notifications** (Windows): a desktop toast when a Claude needs you or finishes while you're elsewhere, per space.
 
 ![yap's crew in the chat: goals planning, waiting to start, and running, each ticket with its round and current step](docs/screenshots/crew-running.png)

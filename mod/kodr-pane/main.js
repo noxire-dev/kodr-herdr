@@ -15,6 +15,7 @@ let lastSwap = 0; // shared by every header copy: one swap at a time
 const seen = new Map(); // agent statuses, for desktop notifications (one watcher for all copies)
 let lastWatch = 0;
 let lastMission = 0;
+let resumeRan = false; // feed/kodr-resume.mjs, once per start: Claudes a lost terminal dropped come back
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -41,6 +42,12 @@ export default class KodrPane extends View {
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${kodrHome()}/config.json`).catch(() => null)) ?? "null");
       cx.notify();
+      if (!resumeRan && this.config?.node) {
+        resumeRan = true;
+        const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-resume.mjs`], { timeout: 30_000 }).catch(() => null);
+        const n = JSON.parse(r?.stdout || "{}").resumed?.length ?? 0;
+        if (n) notify({ title: "Kodr", body: `Resumed ${n} Claude session${n > 1 ? "s" : ""} herdr lost`, level: "info" });
+      }
     });
     this.check(cx);
     cx.timer.every(3000, (cx) => this.check(cx));
