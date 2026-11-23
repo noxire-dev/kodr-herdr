@@ -16,13 +16,13 @@ const COLOR = { working: "working", review: "working", gate: "working", merged: 
 export function crewRow(r, i, t) {
   const c = r.card;
   const box = v_flex().id(`cr${i}`).my(8).rounded(4).border_1().bg(t.chrome).overflow_hidden();
-  const line = (text, color = t.dim) => div().px(12).pb(10).text_size(12).text_color(color).child(text);
+  const line = (text, color = t.dim) => div().px(12).pb(10).text_size(13).text_color(color).child(text);
   const head = (label, chip, color) => h_flex().px(12).pt(9).pb(6).gap(8).items_center()
     .child(svg(icon("agent")).size(14).flex_none().text_color(color))
-    .child(div().flex_none().text_size(12.5).font_medium().text_color(t.foreground).child("Crew"))
-    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(label))
+    .child(div().flex_none().text_size(13.5).font_medium().text_color(t.foreground).child("Crew"))
+    .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.dim).child(label))
     .when(Boolean(chip), (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(3).border_1().border_color(color)
-      .text_size(11).text_color(color).child(chip)));
+      .text_size(12).text_color(color).child(chip)));
   if (!c || c.down) return box.border_color(t.border).child(head(`goal #${r.goal}`, null, t.dim))
     .child(line(c ? "yap isn't running, so the crew's progress can't be read. Start it with yap start." : "Reading the crew…"));
   if (c.gone) return box.border_color(t.border).child(head(`goal #${r.goal}`, null, t.dim)).child(line("This goal is no longer on yap's board."));
@@ -37,11 +37,11 @@ export function crewRow(r, i, t) {
         .child(div().size(7).flex_none().rounded(4).when(x.status === "merged" || x.status === "escalated", (el) => el.bg(tc))
           .when(x.status !== "merged" && x.status !== "escalated", (el) => el.border_1().border_color(tc))
           .when(["working", "review", "gate"].includes(x.status), (el) => el.loop("opacity", { from: 0.3, to: 1, period: 1200 })))
-        .child(div().w(26).flex_none().font_family("monospace").text_size(11).text_color(t.dim).child(`t${x.id}`))
-        .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(x.status === "dropped" ? t.dim : t.foreground).child(x.title))
-        .child(div().flex_none().text_size(11.5).text_color(tc).child(status)))
-      .when(Boolean(x.line), (el) => el.child(div().pl(41).truncate().font_family("monospace").text_size(11).text_color(t.dim).child(x.line)))
-      .when(x.status === "escalated" && Boolean(x.note), (el) => el.child(div().pl(41).text_size(12).text_color(t.blocked).child(x.note)));
+        .child(div().w(26).flex_none().font_family("monospace").text_size(12).text_color(t.dim).child(`t${x.id}`))
+        .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(x.status === "dropped" ? t.dim : t.foreground).child(x.title))
+        .child(div().flex_none().text_size(12.5).text_color(tc).child(status)))
+      .when(Boolean(x.line), (el) => el.child(div().pl(41).truncate().font_family("monospace").text_size(12).text_color(t.dim).child(x.line)))
+      .when(x.status === "escalated" && Boolean(x.note), (el) => el.child(div().pl(41).text_size(13).text_color(t.blocked).child(x.note)));
   });
   const foot = {
     planning: "A planner is reading the repo and drafting tickets with acceptance criteria.",
@@ -54,12 +54,12 @@ export function crewRow(r, i, t) {
   }[c.state];
   return box.border_color(c.state === "needs" ? t.blocked : t.border)
     .child(head(`goal #${c.id}${c.total ? ` · ${c.merged}/${c.total} merged` : ""}`, label, color))
-    .child(div().px(12).pb(6).text_size(12.5).text_color(t.muted).child(c.text))
+    .child(div().px(12).pb(6).text_size(13.5).text_color(t.muted).child(c.text))
     .when(c.tickets.length > 0, (el) => el.child(v_flex().py(4).border_t(1).border_color(t.border).children(tickets)))
     .when(c.state === "done" && Boolean(c.summary), (el) => el.child(v_flex().px(12).pt(8).pb(10).gap(4).border_t(1).border_color(t.border)
-      .child(div().text_size(11.5).text_color(t.dim).child("What the crew did"))
-      .child(div().text_size(12.5).text_color(t.foreground).child(TextView.markdown(`cs${i}`, c.summary).selectable()))))
+      .child(div().text_size(12.5).text_color(t.dim).child("What the crew did"))
+      .child(div().text_size(13.5).text_color(t.foreground).child(TextView.markdown(`cs${i}`, c.summary).selectable()))))
     .when(Boolean(foot), (el) => el.child(h_flex().px(12).pt(6).pb(10).gap(8).items_center().border_t(1).border_color(t.border)
       .when(live, (el) => el.child(div().size(6).flex_none().rounded(3).bg(color).loop("opacity", { from: 0.25, to: 1, period: 1200 })))
-      .child(div().flex_1().text_size(12).text_color(c.state === "needs" ? t.blocked : t.dim).child(foot))));
+      .child(div().flex_1().text_size(13).text_color(c.state === "needs" ? t.blocked : t.dim).child(foot))));
 }
