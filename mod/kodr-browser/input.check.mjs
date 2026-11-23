@@ -1,6 +1,6 @@
 // node mod/kodr-browser/input.check.mjs
 import assert from "node:assert/strict";
-import { toUrl, keyToCdp, fit, toPage } from "./input.js";
+import { toUrl, keyToCdp, fit, toPage, strip } from "./input.js";
 
 assert.equal(toUrl("3000"), "http://localhost:3000");
 assert.equal(toUrl("localhost:5173/app"), "http://localhost:5173/app");
@@ -31,4 +31,14 @@ const box = fit({ width: 1000, height: 500 }, { width: 2000, height: 1000 });
 assert.equal(box.scale, 0.5); assert.equal(box.width, 1000);
 assert.deepEqual(toPage({ x: 100, y: 50 }, box), { x: 200, y: 100 });
 assert.equal(fit(null, { width: 1, height: 1 }), null);
+
+const p = (id, title = id) => ({ id, title });
+let s = strip([], [p("b"), p("a")]); // most recently active first
+assert.deepEqual(s.tabs.map((t) => t.id), ["a", "b"], "first sight: oldest activity first");
+assert.equal(s.front, "b");
+s = strip(s.tabs, [p("a", "A2"), p("b")]); // activating a doesn't reorder the strip
+assert.deepEqual(s.tabs.map((t) => t.id), ["a", "b"]); assert.equal(s.tabs[0].title, "A2"); assert.equal(s.front, "a");
+s = strip(s.tabs, [p("c"), p("b")]); // a closed, c opened (by an agent) and active
+assert.deepEqual(s.tabs.map((t) => t.id), ["b", "c"]); assert.equal(s.front, "c");
+assert.deepEqual(strip(s.tabs, []), { tabs: [], front: null });
 console.log("kodr-browser input check ok");

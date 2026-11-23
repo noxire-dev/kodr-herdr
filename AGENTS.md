@@ -5,14 +5,14 @@ structured chat you can switch to in the same pane, plus what shepherdr doesn't 
 checkpoint per turn, checks Kodr runs from the base commit (the agent can't edit them), and a
 review queue. Node only, no Python or shell: it must run on Windows and macOS.
 
-Scope on purpose: chat (permission, question and plan cards, tasks, diffs, / $ @ completion), the Terminal | Chat switch, checkpoints, checks, review, Preview (dev servers in the terminals) and the Browser pane (`mod/kodr-browser`: a headless Chromium drawn from CDP frames, which agents drive over CDP port 9333).
+Scope on purpose: chat (permission, question and plan cards, tasks, diffs, / $ @ completion), the Terminal | Chat switch, checkpoints, checks, review, Preview (dev servers in the terminals) and the Browser pane (`mod/kodr-browser`: a headless Chromium drawn from CDP frames, a window per pane with tabs, which Kodr's Claude drives through the `herdr-browser` MCP server, Deft over CDP port 9333).
 Not tasks, web app, voice or autopilot.
 
 ## Pieces
 - `hooks/kodr-hook.mjs`: Claude hooks, loaded only via `claude --settings ~/.kodr-herdr/claude-settings.json`
   (never the user's ~/.claude/settings.json). `kodr-verify.mjs` runs checks detached.
 - `feed/kodr-feed.mjs`: transcript tail → chat rows (the chat mod execs it).
-- `mod/kodr-chat`, `mod/kodr-pane` (pane header with the switch), `mod/kodr-agents` (herdr's agents list + each agent's stage; re-copy when herdr updates `agents`), `mod/kodr-review`, `mod/kodr-browser` (frames go to `~/.config/herdr-app/mods/kodr-browser-frames/`: herdr only refreshes a changed image under `mods/`, skips dot-folders, and reloads a mod when its own folder changes).
+- `mod/kodr-chat`, `mod/kodr-pane` (pane header with the switch), `mod/kodr-agents` (herdr's agents list + each agent's stage; re-copy when herdr updates `agents`), `mod/kodr-review`, `mod/kodr-browser` (frames go to `~/.config/herdr-app/mods/kodr-browser-frames/`: herdr only refreshes a changed image under `mods/`, skips dot-folders, and reloads a mod when its own folder changes; each frame gets a new name, since rewriting a shown file races herdr's reload, and the newest frame is drawn over one old enough to have loaded).
 - `lib/`: checkpoint, verify, per-terminal state in `~/.kodr-herdr/t/<terminal>/` (see lib/store.mjs).
 - `herdr/`: the Zed-style theme and the `kodr` layout (the person's `main` layout is never edited).
 

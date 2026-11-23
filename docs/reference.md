@@ -92,14 +92,23 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   browser is never touched. Opened from Preview, by Ctrl/Cmd-clicking a `localhost` / `127.0.0.1` link in a terminal
   (the `kodr` layout's `link_handlers`; other links still go to your browser), or by
   `herdr-app do pane.split '{"direction":"right","mod":"kodr-browser","props":{"url":"http://localhost:3000","key":"any"}}'`.
+  - Each pane is one Chromium window, and its tabs are that window's pages. The tab strip shows with two tabs or
+    more; a tab's × closes it. Ctrl+T (Cmd on macOS) or **+** opens a tab, Ctrl+W closes one, Ctrl+Tab cycles. A link
+    that opens a new tab or window opens in the strip. Closing the last tab leaves a blank one: a pane is never empty.
   - Toolbar: back, forward, reload (stop while loading, with a line under the bar), the address (a URL, a bare port
-    like `3000` for `http://localhost:3000`, or words to search), **CDP 9333** (copies `http://127.0.0.1:9333`) and
-    open in the default browser.
+    like `3000` for `http://localhost:3000`, or words to search), **+** (new tab), **CDP 9333** (copies
+    `http://127.0.0.1:9333`) and open in the default browser.
   - States: Starting the browser…; Loading…; the page; `about:blank` shows how to start; Couldn't start the browser
     (no Edge/Chrome, or the port is taken) with Retry; The browser closed, with Reopen.
-  - Agents drive the same page: Playwright `chromium.connectOverCDP("http://127.0.0.1:9333")`, then the page whose URL
-    matches; what they do shows in the pane. A pane's page survives a mod reload and a herdr restart (it reattaches);
-    closing the pane closes the page. `node feed/kodr-browser.mjs --stop` closes the Chromium; `--uninstall` does too.
+  - Agents: Kodr's Claude gets the `herdr-browser` MCP server (`feed/kodr-browser.mjs --mcp`, added with
+    `--mcp-config ~/.kodr-herdr/mcp.json` when [Deft](https://github.com/noxire-dev/deft) is installed). It is
+    Deft over CDP: `read_page` (page text plus numbered elements, a third of Playwright's tokens), `click`, `type`,
+    `scroll`, `navigate` (`new_tab`), `switch_tab`, `list_tabs`, `close_tabs`, `screenshot`. Its first call starts the
+    Chromium and, when no pane is open, splits one off the focused pane. The pane shows whichever of its tabs was
+    activated last, by you or an agent; a new tab from an agent opens in the pane you last clicked into. Playwright
+    `chromium.connectOverCDP("http://127.0.0.1:9333")` works too.
+  - A pane's tabs survive a mod reload and a herdr restart (it reattaches to its window); closing the pane closes its
+    tabs. `node feed/kodr-browser.mjs --stop` closes the Chromium; `--uninstall` does too.
   - Clipboard: Ctrl+C/X/V (Cmd on macOS) use your system clipboard. Ctrl+Shift chords stay herdr's.
   - Limits: it's frames, not a native view: expect some lag on animation and video, no IME, no file pickers or
     downloads, and the display scale is 1 on Windows/Linux, 2 on macOS (herdr doesn't expose it).

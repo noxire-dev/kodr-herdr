@@ -59,6 +59,14 @@ export function fit(pane, frame) {
   return { scale: s, width: frame.width * s, height: frame.height * s };
 }
 
+// The pane's tab strip: the pages in its window, kept in the order they first appeared (CDP lists them most recently
+// active first, which would reshuffle the strip on every click). Returns the strip and the tab to show.
+export function strip(prev, pages) {
+  const now = new Map(pages.map((p) => [p.id, p]));
+  const tabs = [...prev.filter((t) => now.has(t.id)).map((t) => now.get(t.id)), ...pages.filter((p) => !prev.some((t) => t.id === p.id)).reverse()];
+  return { tabs, front: pages[0]?.id ?? null };
+}
+
 export function toPage(point, box) {
   if (!point || !box) return null;
   const x = point.x / box.scale, y = point.y / box.scale;
