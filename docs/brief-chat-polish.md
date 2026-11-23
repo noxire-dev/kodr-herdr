@@ -6,6 +6,10 @@ in a scratch tab, plus `kodr-chat.compose:<t>:<text>`, `kodr-chat.hovers` and `k
 
 Done when each item below is fixed, or rejected with a reason, and each fixed view is seen in a screenshot.
 
+Status (2026-11-23, commits 723bb6f and the one after): fixed and seen in screenshots: 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, 13, 14,
+15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25. 8: tfork's image renders in today's shots (no fix needed). 6: rejected for now,
+the gap before punctuation after a code span is herdr's TextView (gpui-base), not Kodr's markdown: an upstream report.
+
 Worst first. [state] = wrong or misleading state, [layout] = layout bug, [polish] = visual.
 
 1. [state] The last reply is hidden inside "Worked" when the turn has no end row (tcrewa, tcrewd).

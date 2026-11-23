@@ -18,6 +18,9 @@ export function diffView(lines, t, mono) {
   }));
 }
 
+export const chip = (label, color) => div().flex_none().px(6).h(20).flex().items_center().rounded(4)
+  .bg(color + "26").text_size(ts(12)).text_color(color).child(label);
+
 export function button(id, label, t, kind, onClick, disabled = false) {
   return div().id(id).px(10).h(24).flex().items_center().rounded(4).text_size(ts(13))
     // Disabled keeps its kind's look, faded: a waiting Answer still reads as the main button, not as Skip.
@@ -35,10 +38,10 @@ export function questionCard(view, r, t) {
   const st = view.questionState(r.ask.id);
   const qs = r.detail?.questions ?? [];
   const ready = qs.length > 0 && qs.every((q, i) => (st.sel.get(i)?.size ?? 0) > 0 || (st.other.get(i)?.value().trim() ?? ""));
-  return v_flex().id(`q-${r.ask.id}`).my(6).rounded(4).border_1().border_color(t.accent).bg(t.chrome).overflow_hidden()
+  return v_flex().id(`q-${r.ask.id}`).my(6).rounded(8).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
     .children(qs.map((q, qi) => v_flex().id(`qq-${qi}`).px(12).pt(10).pb(8).gap(6).when(qi > 0, (el) => el.border_t(1).border_color(t.border))
       .child(h_flex().gap(8).items_center()
-        .when(Boolean(q.header), (el) => el.child(div().px(6).h(18).flex().items_center().rounded(3).border_1().border_color(t.border).text_size(ts(12)).text_color(t.muted).child(q.header)))
+        .when(Boolean(q.header), (el) => el.child(div().px(6).h(18).flex().items_center().rounded(4).border_1().border_color(t.border).text_size(ts(12)).text_color(t.muted).child(q.header)))
         .child(div().flex_1().text_size(ts(14.5)).text_color(t.foreground).child(q.question))
         .when(Boolean(q.multiSelect), (el) => el.child(div().text_size(ts(12)).text_color(t.dim).child("pick any"))))
       .children((q.options ?? []).map((o, oi) => {
@@ -65,9 +68,9 @@ export function questionCard(view, r, t) {
 
 // Claude's plan, to approve or send back. "Keep planning" sends the message box as feedback.
 export function planCard(view, r, t) {
-  return v_flex().id(`p-${r.ask.id}`).my(6).rounded(4).border_1().border_color(t.accent).bg(t.chrome).overflow_hidden()
+  return v_flex().id(`p-${r.ask.id}`).my(6).rounded(8).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
     .child(h_flex().px(12).py(8).gap(8).items_center().border_b(1).border_color(t.border)
-      .child(svg(icon("list")).size(14).text_color(t.accent))
+      .child(svg(icon("list")).size(14).text_color(t.muted))
       .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child("Claude's plan")))
     .child(div().id(`pm-${r.ask.id}`).px(14).py(10).max_h(420).overflow_y_scrollbar().text_color(t.foreground)
       .child(TextView.markdown(`plan-${r.ask.id}`, r.detail?.plan || "(no plan text)").selectable()))
@@ -85,7 +88,7 @@ export function todosPanel(view, todos, t) {
   const done = todos.filter((x) => x.status === "completed").length;
   const now = todos.find((x) => x.status === "in_progress");
   const open = view.todosOpen;
-  return v_flex().id("todos").mb(6).rounded(4).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
+  return v_flex().id("todos").mb(6).rounded(8).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
     .child(h_flex().id("todos-head").h(30).px(10).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.todosOpen = !view.todosOpen; cx.notify(); })
       .child(svg(icon("list")).size(13).text_color(t.dim))

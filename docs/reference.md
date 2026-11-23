@@ -24,13 +24,13 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   Esc closes. From a script: `kodr-chat.compose:<terminal>:<text>` and `kodr-chat.menu-down:<terminal>`. Claude's questions,
   plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
   (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass. The same menu sets the chat's **Text size** (Small, Medium, Large) and **Font** (Zed, the default: Zed's IBM Plex Sans with Lilex for code, shipped in `mod/kodr-chat/fonts/`; Herdr; System; Mono: your terminal font), for every chat (`kodr-chat.size-<s|m|l>`, `kodr-chat.font-<zed|default|system|mono>`).
-  Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply; an open tool shows
+  Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply (on hover); an open tool shows
   Copy on its command. New rows fade in; scrolled up, the chat stays put and offers Jump to latest.
   Claude's thinking, which the terminal shows and which often carries its progress notes, is a muted line among the
   tool calls; a click shows all of it.
   A picture a tool brought back (a Read of a PNG, a browser screenshot) shows under the turn line, with the call that
   made it; the feed keeps each in herdr's `data/kodr-chat/img/`, since mods draw images only from there.
-  `Ctrl+F` finds in the chat: hits marked in the text, "2 of 5", Enter / ↑ the older hit, Shift+Enter / ↓ the newer, Esc
+  `Ctrl+F` finds in the chat: every match marked in the text and counted ("2 of 5"; the current one brighter, and a folded Worked line says how many it hides), Enter / ↑ the older hit, Shift+Enter / ↓ the newer, Esc
   closes; the current hit opens its turn and scrolls into view. From a script: `kodr-chat.find:<terminal>:<query>`,
   `find-next:<terminal>`, `find-prev:<terminal>`, `find-close:<terminal>`.
 - The kodr layout's Agents list (`mod/kodr-agents`, herdr's own list copied) puts each agent's stage under its row:

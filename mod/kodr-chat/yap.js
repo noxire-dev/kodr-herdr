@@ -4,6 +4,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, TextView } from "gpui-base";
 import { icon, button } from "./cards.js";
 import { ts } from "./size.js";
+import { chip } from "./cards.js";
 
 const TYPE = { question: "Question", blocker: "Blocker", note: "Note on the board", goal: "Crew report", stuck: "Crew needs you" };
 const ago = (at) => {
@@ -14,10 +15,11 @@ const ago = (at) => {
 // A message to or from another session. Incoming ones from a session can be answered here.
 export function yapRow(view, r, i, t) {
   if (r.dir === "out") {
-    return h_flex().id(`y${i}`).min_h(26).gap(8).items_start().px(4).py(2).text_size(ts(13.5))
+    // What this session sent: a quiet row in the same inset as the cards, readable.
+    return h_flex().id(`y${i}`).my(4).min_h(26).gap(8).items_start().px(12).py(4).rounded(4).bg(t.chrome).text_size(ts(13.5))
       .child(div().pt(2).flex_none().text_color(t.dim).child(svg(icon("yap")).size(14)))
       .child(div().flex_none().text_color(t.muted).child(`${r.type === "say" ? "Told" : r.type === "question" ? "Asked" : "Blocked on"} ${r.to}`))
-      .child(div().flex_1().min_w(0).text_color(t.dim).child(r.text));
+      .child(div().flex_1().min_w(0).text_color(t.foreground).child(r.text));
   }
   const urgent = r.type === "question" || r.type === "blocker" || r.type === "stuck";
   const key = `y${i}`;
@@ -25,15 +27,13 @@ export function yapRow(view, r, i, t) {
   // YAP delivers only to running sessions: once the sender has ended (and the daemon says so), say that instead of offering Reply.
   const peers = view.yap?.peers;
   const ended = Boolean(r.sender) && Boolean(peers) && !peers.some((p) => p.name === r.sender || p.id.startsWith(r.sender) || r.sender.startsWith(p.id));
-  return v_flex().id(key).my(8).rounded(4).border_1().border_color(urgent ? t.accent : t.border).bg(t.chrome).overflow_hidden()
+  return v_flex().id(key).my(8).rounded(8).border_1().border_color(urgent ? t.blocked : t.border).bg(t.chrome).overflow_hidden()
     .child(h_flex().px(12).pt(9).gap(8).items_center()
-      .child(svg(icon("yap")).size(14).flex_none().text_color(urgent ? t.accent : t.dim))
+      .child(svg(icon("yap")).size(14).flex_none().text_color(urgent ? t.blocked : t.dim))
       .child(div().flex_none().text_size(ts(13.5)).font_medium().text_color(t.foreground).child(r.from))
-      .when(Boolean(TYPE[r.type]), (el) => el.child(div().px(6).h(18).flex().items_center().rounded(3).border_1().border_color(t.border)
-        .text_size(ts(12)).text_color(urgent ? t.accent : t.muted).child(TYPE[r.type])))
+      .when(Boolean(TYPE[r.type]), (el) => el.child(chip(TYPE[r.type], urgent ? t.blocked : t.muted)))
       .when(Boolean(r.re), (el) => el.child(div().text_size(ts(12.5)).text_color(t.dim).child(`answering ${r.re}`)))
-      .child(div().flex_1())
-      .child(div().text_size(ts(12)).text_color(t.dim).child("via yap")))
+      .child(div().flex_1()))
     .child(div().px(12).pt(6).pb(r.sender ? 4 : 10).text_color(t.foreground).child(TextView.markdown(`ym${i}`, r.text).selectable()))
     .when(ended, (el) => el.child(div().px(12).pb(10).text_size(ts(13)).text_color(t.dim).child(`${r.from} has ended; yap only reaches running sessions.`)))
     .when(Boolean(r.sender) && !ended && !replying, (el) => el.child(h_flex().px(8).pb(8).gap(6)
@@ -61,7 +61,7 @@ export function yapStrip(view, t) {
     claims.length ? `${claims.length} claim${claims.length > 1 ? "s" : ""}` : null,
     waiting ? `${waiting} waiting on an answer` : null,
   ].filter(Boolean);
-  return v_flex().id("yap").mb(6).rounded(4).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
+  return v_flex().id("yap").mb(6).rounded(8).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
     .child(h_flex().id("yap-head").h(30).px(10).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.yapOpen = !view.yapOpen; cx.notify(); })
       .child(svg(icon("peers")).size(14).text_color(t.dim))
