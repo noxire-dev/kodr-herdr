@@ -3,10 +3,14 @@
 import { shared, settings } from "herdr";
 
 export const SIZES = [["s", "Small", 0.9], ["m", "Medium", 1], ["l", "Large", 1.12]];
-export const FONTS = [["default", "Default"], ["system", "System"], ["mono", "Mono"]];
+// Zed (the default): Zed's own pair, IBM Plex Sans for prose and Lilex for code, shipped in fonts/.
+export const FONTS = [["zed", "Zed"], ["default", "Herdr"], ["system", "System"], ["mono", "Mono"]];
 export const zoom = () => SIZES.find(([k]) => k === shared("kodr.chat.size"))?.[2] ?? 1;
 export const ts = (n) => Math.round(n * zoom() * 2) / 2;
+const font = () => shared("kodr.chat.font") ?? "zed";
 export function chatFont() {
-  const f = shared("kodr.chat.font");
-  return f === "system" ? ".SystemUIFont" : f === "mono" ? settings().font_family ?? "monospace" : null;
+  const f = font();
+  return f === "zed" ? "IBM Plex Sans" : f === "system" ? ".SystemUIFont" : f === "mono" ? codeFont() : null;
 }
+// Paths, commands, diffs: Lilex with Zed, else the terminal's font.
+export const codeFont = () => (font() === "zed" ? "Lilex" : settings().font_family ?? "monospace");

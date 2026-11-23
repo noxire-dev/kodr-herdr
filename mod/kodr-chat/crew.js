@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { icon } from "./cards.js";
-import { ts } from "./size.js";
+import { ts, codeFont } from "./size.js";
 
 const STATE = {
   planning: ["Planning", "working"], drafts: ["Drafts ready", "accent"], running: ["Running", "working"],
@@ -38,10 +38,10 @@ export function crewRow(r, i, t) {
         .child(div().size(7).flex_none().rounded(4).when(x.status === "merged" || x.status === "escalated", (el) => el.bg(tc))
           .when(x.status !== "merged" && x.status !== "escalated", (el) => el.border_1().border_color(tc))
           .when(["working", "review", "gate"].includes(x.status), (el) => el.loop("opacity", { from: 0.3, to: 1, period: 1200 })))
-        .child(div().w(26).flex_none().font_family("monospace").text_size(ts(12)).text_color(t.dim).child(`t${x.id}`))
+        .child(div().w(26).flex_none().font_family(codeFont()).text_size(ts(12)).text_color(t.dim).child(`t${x.id}`))
         .child(div().flex_1().min_w(0).truncate().text_size(ts(13.5)).text_color(x.status === "dropped" ? t.dim : t.foreground).child(x.title))
         .child(div().flex_none().text_size(ts(12.5)).text_color(tc).child(status)))
-      .when(Boolean(x.line), (el) => el.child(div().pl(41).truncate().font_family("monospace").text_size(ts(12)).text_color(t.dim).child(x.line)))
+      .when(Boolean(x.line), (el) => el.child(div().pl(41).truncate().font_family(codeFont()).text_size(ts(12)).text_color(t.dim).child(x.line)))
       .when(x.status === "escalated" && Boolean(x.note), (el) => el.child(div().pl(41).text_size(ts(13)).text_color(t.blocked).child(x.note)));
   });
   const foot = {

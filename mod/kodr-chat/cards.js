@@ -2,7 +2,7 @@
 // (ExitPlanMode), and its todo list (TodoWrite). Drawing only; the view keeps the state.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, TextView } from "gpui-base";
-import { ts } from "./size.js";
+import { ts, codeFont } from "./size.js";
 
 export const icon = (name) => `mods/kodr-chat/${name}.svg`;
 

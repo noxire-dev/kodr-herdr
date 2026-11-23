@@ -11,7 +11,7 @@ import { crewRow } from "./crew.js";
 import { splitBlocks, fenced } from "./blocks.js";
 import { turns, summary } from "./turns.js";
 import { hits as findHits, findRe, markMarkdown, MARK } from "./find.js";
-import { ts, zoom, chatFont, SIZES, FONTS } from "./size.js";
+import { ts, zoom, chatFont, codeFont, SIZES, FONTS } from "./size.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -115,7 +115,7 @@ export default class KodrChat extends View {
         // Draws every hover-only control at once, for screenshots (nobody hovers in one): herdr-app do kodr-chat.hovers
         else if (c === "hovers") { this.hovers = !this.hovers; cx.notify(); }
         else if (c === "notify-toggle") this.toggleNotify(cx);
-        // The look from a key or script: kodr-chat.size-<s|m|l>, kodr-chat.font-<default|system|mono>.
+        // The look from a key or script: kodr-chat.size-<s|m|l>, kodr-chat.font-<zed|default|system|mono>.
         else if (c.startsWith("size-") && SIZES.some(([k]) => k === c.slice(5))) { setShared("kodr.chat.size", c.slice(5)); cx.notify(); }
         else if (c.startsWith("font-") && FONTS.some(([k]) => k === c.slice(5))) { setShared("kodr.chat.font", c.slice(5)); cx.notify(); }
         // Ctrl+F's bar from a script, in the chat of one terminal only (never every open chat):
@@ -737,7 +737,7 @@ export default class KodrChat extends View {
     const asking = r.ask?.state === "pending";
     const mark = this.markIn(r._i);
     const open = this.open.has(r.id) || (mark === MARK.current && !findRe(this.findQ).test(r.summary ?? ""));
-    const mono = settings().font_family ?? "monospace";
+    const mono = codeFont();
     const [verb, object] = this.label(r);
     const state = asking ? ["Needs you", t.blocked] : r.state === "running" ? ["Running", t.working]
       : r.state === "error" && !r.ask?.declined ? ["Failed", t.blocked]
@@ -822,7 +822,7 @@ export default class KodrChat extends View {
   // What the terminal shows right now while Claude works: its spinner line ("Architecting… (1m 1s · ↓ 5k tokens)")
   // and the block it is on, from the feed's read of the screen. Falls back to the turn's latest step.
   liveBlock(t, last) {
-    const live = this.view?.live, mono = settings().font_family ?? "monospace";
+    const live = this.view?.live, mono = codeFont();
     const [verb, object] = last?.kind === "tool" ? this.label(last) : [null, null];
     const now = live?.now || (last?.kind === "tool" ? `${verb} ${object ?? ""}` : last?.text?.replace(/\s+/g, " ") ?? "");
     return v_flex().id("live").ml(4).mt(2).mb(4).pl(12).gap(3).border_l(2).border_color(t.working)
@@ -856,7 +856,7 @@ export default class KodrChat extends View {
   // The files a turn changed, with the review one click away (as T3 shows changed files under the answer).
   filesCard(item, t) {
     const add = item.files.reduce((n, f) => n + f.add, 0), del = item.files.reduce((n, f) => n + f.del, 0);
-    const mono = settings().font_family ?? "monospace", key = `fc${item.at}`, all = this.open.has(key), MAX = 5;
+    const mono = codeFont(), key = `fc${item.at}`, all = this.open.has(key), MAX = 5;
     const shown = all ? item.files : item.files.slice(0, MAX);
     const nums = (a, d) => h_flex().gap(6).flex_none().font_family(mono).text_size(ts(12.5))
       .child(div().text_color(t.ansi2).child(`+${a}`)).child(div().text_color(t.ansi1).child(`−${d}`));
@@ -880,7 +880,7 @@ export default class KodrChat extends View {
   pictures(item, t) {
     const pics = item.work.filter((r) => r.kind === "tool" && r.images?.length);
     if (!pics.length) return null;
-    const mono = settings().font_family ?? "monospace";
+    const mono = codeFont();
     return h_flex().id(`pics${item.at}`).mt(6).mb(2).gap(10).flex_wrap().items_start()
       .children(pics.flatMap((r) => r.images.map((p, k) => v_flex().id(`pic${r._i}-${k}`).gap(4).max_w(360)
         .child(image(p).id(`pim${r._i}-${k}`).h(200).max_w(360).rounded(4).border_1().border_color(t.border))
@@ -965,7 +965,7 @@ export default class KodrChat extends View {
           .child(div().text_size(ts(12.5)).text_color(t.dim).child("When a Claude needs you and Herdr isn't in front"))))
       .child(this.spaceNotifyRow(t))
       .child(this.choiceRow("opt-size", "Text size", "kodr.chat.size", "m", SIZES, t))
-      .child(this.choiceRow("opt-font", "Font", "kodr.chat.font", "default", FONTS, t));
+      .child(this.choiceRow("opt-font", "Font", "kodr.chat.font", "zed", FONTS, t));
   }
 
   // A chat look option as segments (shared, so every chat follows).
@@ -1071,7 +1071,7 @@ export default class KodrChat extends View {
             .child(svg(icon("chevron-down")).size(11).text_color(t.dim))))
           .child(div().flex_1())
           .when(status === "working", (el) => el.child(this.enterSwitch(t)))
-          .child(div().id("model").px(8).h(26).flex().items_center().rounded(5).cursor_pointer().font_family(settings().font_family ?? "monospace").text_size(ts(12.5)).text_color(t.muted)
+          .child(div().id("model").px(8).h(26).flex().items_center().rounded(5).cursor_pointer().font_family(codeFont()).text_size(ts(12.5)).text_color(t.muted)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.insert("/model ", cx))
             .child(modelName(this.view?.model)))
           .when(busy, (el) => el.child(this.iconButton("stop", "stop", t, (cx) => this.interrupt(cx), true)))
