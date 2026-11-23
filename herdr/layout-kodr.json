@@ -1,5 +1,6 @@
 {
   "id": "root",
+  "link_handlers": ["kodr-browser"],
   "cloned_from": {
     "name": "main",
     "version": "0.1.16"

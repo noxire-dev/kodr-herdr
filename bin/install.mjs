@@ -32,11 +32,12 @@ const HOOKS = {
   SessionEnd: [{ hooks: [hook("end", 10)] }],
 };
 const isKodr = (entry) => (entry.hooks ?? []).some((h) => String(h.command ?? "").includes("kodr-hook.mjs"));
-const MODS = ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-preview", "kodr-agents"];
+const MODS = ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-preview", "kodr-agents", "kodr-browser"];
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
 
 // Out again: the hooks from Claude's settings (backed up), Kodr's mods, theme, layout, menu entry and keys from
-// herdr. Your own layouts, keys and programs stay; so does ~/.kodr-herdr (Kodr's state; delete it yourself).
+// herdr, and the Browser pane's headless Chromium. Your own layouts, keys and programs stay; so does ~/.kodr-herdr
+// (Kodr's state and the Browser pane's profile; delete it yourself).
 if (process.argv.includes("--uninstall")) {
   const file = path.join(os.homedir(), ".claude", "settings.json"), claude = readJson(file);
   if (claude && Object.values(claude.hooks ?? {}).some((list) => list.some(isKodr))) {
@@ -45,6 +46,8 @@ if (process.argv.includes("--uninstall")) {
     fs.writeFileSync(file, JSON.stringify({ ...claude, hooks }, null, 2));
   }
   for (const mod of MODS) fs.rmSync(path.join(app, "mods", mod), { recursive: true, force: true });
+  fs.rmSync(path.join(app, "mods", "kodr-browser-frames"), { recursive: true, force: true });
+  try { execFileSync(node, [path.join(root, "feed", "kodr-browser.mjs"), "--stop"], { stdio: "ignore", timeout: 5000 }); } catch {}
   fs.rmSync(path.join(app, "themes", "kodr-zed.json"), { force: true });
   fs.rmSync(path.join(app, "layouts", "kodr.json"), { force: true });
   const programs = readJson(path.join(app, "programs.json"));
