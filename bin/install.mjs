@@ -10,7 +10,6 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { deftPath } from "../feed/kodr-browser.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..").replace(/\\/g, "/");
 const home = path.join(os.homedir(), ".kodr-herdr");
@@ -86,14 +85,14 @@ fs.mkdirSync(home, { recursive: true });
 fs.writeFileSync(path.join(home, "claude-settings.json"), JSON.stringify(global ? {} : { hooks: HOOKS }, null, 2));
 // Bypass is offered in the mode menu (the Shift+Tab cycle) but never the default.
 const launch = ["claude", "--settings", path.join(home, "claude-settings.json").replace(/\\/g, "/"), "--allow-dangerously-skip-permissions"];
-// The Browser pane's MCP server (Deft over CDP, feed/kodr-browser.mjs --mcp), when Deft is installed.
+// The Browser pane's MCP server (feed/kodr-browser.mjs --mcp). Its CDP client needs Node's global WebSocket (22+).
 const mcpFile = path.join(home, "mcp.json");
-if (fs.existsSync(deftPath())) {
+if (typeof WebSocket === "function") {
   fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { "herdr-browser": { command: node, args: [`${root}/feed/kodr-browser.mjs`, "--mcp"] } } }, null, 2));
   launch.push("--mcp-config", mcpFile.replace(/\\/g, "/"));
 } else {
   fs.rmSync(mcpFile, { force: true });
-  console.log(`Deft isn't installed (${deftPath()}): Kodr's Claude gets no herdr-browser tools. Install Deft, then run this again.`);
+  console.log(`Node ${process.versions.node} has no WebSocket: Kodr's Claude gets no herdr-browser tools. Node 22 or newer has.`);
 }
 fs.writeFileSync(path.join(home, "config.json"), JSON.stringify({ root, node, herdrApp: herdrApp.replace(/\\/g, "/"), hc: hc.replace(/\\/g, "/"), launch }, null, 2));
 for (const mod of MODS) {

@@ -1,7 +1,7 @@
 // Browser pane: a window of Kodr's headless Chromium (feed/kodr-browser.mjs starts it, one per machine on CDP port
 // 9333), drawn from CDP screencast frames, with clicks, wheel and keys sent back over CDP. Each pane owns one
-// Chromium window; its tabs are that window's pages. Agents drive the same Chromium (Kodr gives its Claude Deft over
-// CDP; Playwright connectOverCDP works too), and a tab they open or switch to in this window shows here.
+// Chromium window; its tabs are that window's pages. Agents drive the same Chromium (Kodr gives its Claude
+// feed/kodr-browser-tools.mjs over MCP; Playwright connectOverCDP works too), and a tab they open or switch to in this window shows here.
 // Props: { url, key }. The pane remembers its tab (localStorage, per props), so a restored layout or a reload
 // reattaches to its window; key (any unique string) keeps two panes on the same URL apart.
 //
@@ -22,8 +22,9 @@ const ICON = "mods/kodr-browser";
 const BAR = 34; // toolbar height
 const TABS = 28; // tab strip height, shown with two tabs or more
 const POLL = 700;
-const SETTLE = 250; // ms a frame stays on screen before it counts as loaded
-const KEEP = 40; // frame files kept: the base frame can be this many behind on a busy page
+const SETTLE = 1000; // ms a frame stays on screen before it counts as loaded
+const GAP = 250; // ms between frames at most: herdr decodes each one as a new image
+const KEEP = 40; // frame files kept; the ones still on screen are never removed
 
 export default class Browser extends View {
   init(_p, cx) {
@@ -146,8 +147,7 @@ export default class Browser extends View {
     }
     this.session = null;
     this.target = null;
-    this.frame = this.base = null;
-    this.recent = [];
+    this.frame = this.mid = this.base = null;
     this.loading = false;
   }
 
@@ -221,17 +221,20 @@ export default class Browser extends View {
         // A new name per frame: rewriting a shown file raced herdr's reload (it read it half-written and kept a blank).
         const n = this.n++;
         const path = `${DIR}/${this.id}-${n}.svg`;
-        fs.unlink(`${appHome()}/${DIR}/${this.id}-${n - KEEP}.svg`).catch(() => {});
-        await fs.writeFile(`${appHome()}/${path}`, `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><image width="${w}" height="${h}" preserveAspectRatio="none" xlink:href="data:image/jpeg;base64,${p.data}"/></svg>`).catch(() => {});
-        this.send("Page.screencastFrameAck", { sessionId: p.sessionId }, msg.sessionId);
+        const old = `${DIR}/${this.id}-${n - KEEP}.svg`;
+        if (old !== this.base?.path && old !== this.mid?.path) fs.unlink(`${appHome()}/${old}`).catch(() => {}); // dropFrames gets a kept one
+        // The SVG declares half the frame's size: herdr keeps decoded images under a memory budget and evicts the oldest,
+        // and at full size the frames on screen were evicted (the pane went blank for a second at a time). It still
+        // rasterizes at the drawn size, so the page stays sharp.
+        await fs.writeFile(`${appHome()}/${path}`, `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w / 2}" height="${h / 2}" viewBox="0 0 ${w} ${h}"><image width="${w}" height="${h}" preserveAspectRatio="none" xlink:href="data:image/jpeg;base64,${p.data}"/></svg>`).catch(() => {});
+        // Chromium sends the next frame only after this ack. Holding it to GAP caps a busy page at a few new images a
+        // second (it sent 13), which keeps fewer of them in herdr's image budget and saves CPU.
+        const ack = msg.sessionId;
+        const wait = Math.max(0, (this.lastAck ?? 0) + GAP - Date.now());
+        this.lastAck = Date.now() + wait;
+        cx.timer.after(wait, () => { if (ack === this.session) this.send("Page.screencastFrameAck", { sessionId: p.sessionId }, ack); });
         if (msg.sessionId !== this.session) continue; // switched tabs while writing
-        // herdr loads an image after it's first drawn and shows nothing meanwhile, so the newest frame is drawn over
-        // the newest one drawn long enough ago to have loaded (a busy page sends frames faster than herdr loads them).
-        const now = Date.now();
-        this.recent = [...(this.recent ?? []).filter((f) => n - f.n < KEEP), { path, width: w, height: h, at: now, n }];
-        this.base = [...this.recent].reverse().find((f) => now - f.at >= SETTLE) ?? this.base;
-        this.frame = this.recent.at(-1);
-        cx.notify();
+        this.present({ path, width: w, height: h }, cx);
       } else if ((msg.method === "Page.frameNavigated" && !p.frame.parentId) || msg.method === "Page.navigatedWithinDocument") {
         this.setUrl(p.frame?.url ?? p.url);
         this.history(cx);
@@ -244,6 +247,18 @@ export default class Browser extends View {
         cx.notify();
       }
     }
+  }
+
+  // herdr loads an image after it's first drawn, and shows nothing meanwhile (a big frame takes hundreds of ms). So
+  // three frames are stacked: `base`, drawn without a break for at least SETTLE ms, so loaded; `mid`, loading towards
+  // that; and the newest on top. On a busy page the top may never finish loading before the next frame, but the
+  // layers under it always show something.
+  present(f, cx) {
+    const now = Date.now();
+    this.frame = f;
+    if (!this.mid) this.mid = { ...f, at: now };
+    else if (now - this.mid.at >= SETTLE) { this.base = this.mid; this.mid = { ...f, at: now }; }
+    cx.notify();
   }
 
   setUrl(url) {
@@ -382,8 +397,8 @@ export default class Browser extends View {
       : this.url === "about:blank" ? center(`Type a URL above, or just a dev server's port: 3000 opens localhost:3000. Agents can open and drive tabs here too, over CDP on port ${this.port}.`, t.dim)
       : !this.frame || !box ? center("Loading…", t.dim)
       : div().relative().w(box.width).h(box.height)
-        .when(Boolean(this.base) && this.base !== this.frame, (el) => el.child(image(this.base.path).absolute().inset_0().size_full()))
-        .child(image(this.frame.path).absolute().inset_0().size_full());
+        .children([this.base, this.mid, this.frame].filter((f, i, all) => f && f.path !== all[i + 1]?.path)
+          .map((f) => image(f.path).id(f.path).absolute().inset_0().size_full())); // a frame keeps its loaded image as it moves down
 
     const label = (tab) => tab.title && tab.title !== tab.url ? tab.title : tab.url === "about:blank" ? "New tab" : tab.url.replace(/^https?:\/\/(www\.)?/, "");
     const tabStrip = h_flex().flex_none().h(TABS).px(4).gap(2).items_end().bg(t.surface ?? t.background).border_b_1().border_color(t.border)

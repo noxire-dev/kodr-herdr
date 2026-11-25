@@ -10,8 +10,13 @@ It names the two bugs separately, since those are small fixes they may take as-i
 
 I built a browser pane as a herdr-app mod: [kodr-herdr/mod/kodr-browser](https://github.com/noxire-dev/kodr-herdr/tree/main/mod/kodr-browser).
 It runs a headless Edge/Chrome and draws its CDP screencast frames with `image()`, sending clicks, wheel and keys back over CDP.
-Agents attach to the same Chromium (Playwright `connectOverCDP`), so you watch them drive the page beside their terminal.
-It works, but it's a workaround, and a native element would be better.
+Each pane is one Chromium window with a tab strip. Agents drive it through a small MCP server that ships with the mod
+([feed/kodr-browser-tools.mjs](https://github.com/noxire-dev/kodr-herdr/blob/main/feed/kodr-browser-tools.mjs), Node only,
+no dependencies): `read_page` returns page text plus numbered elements (about a third of Playwright MCP's snapshot tokens),
+then `click`, `type`, `scroll`, `navigate`, tab tools and `screenshot`. An agent's first call opens a pane beside it, and you
+watch every tab it opens. Playwright `connectOverCDP` works on the same port too.
+It works, but the drawing is a workaround, and a native element would be better. If herdr wants the agent side built
+in (say `herdr-app browser mcp`), the tools file is MIT and I'm happy to port it.
 
 **Ask: a `webview(url)` element for mods.** GPUI can host one: [gpui-wry](https://docs.rs/gpui-wry) and
 [gpui-component's WebView](https://longbridge.github.io/gpui-component/docs/components/webview) put a Wry child window
@@ -38,6 +43,12 @@ await fs.writeFile(`${appHome()}/t-u8.bin`, new Uint8Array([1, 2, 3, 4])); // 0 
 under `mods/`, and not in a dot-folder there (`mods/.frames/`). A file outside `mods/` keeps its first version forever.
 A write inside a mod's own folder reloads that mod, which the guide does say. Either refreshing every `image()` path on
 change, or an `image_bytes(Uint8Array)` element, would remove the need for the file round-trip entirely.
+
+**Bug 3: an image on screen gets evicted.** When a mod shows a stream of new large images (each frame a new file,
+about 1460×1300), images that are still being drawn every frame go blank for a second at a time, while a small static
+`image()` beside them stays. It looks like decoded images are evicted oldest-first over a memory budget, regardless of
+whether they're drawn. Declaring the SVG at half its size (it still rasterizes sharp) and capping the rate at 4 frames a
+second takes the blank share from ~35% of samples to ~5%. Never evicting an image drawn in the last frame would fix it.
 
 Happy to help with any of these if they're wanted.
 

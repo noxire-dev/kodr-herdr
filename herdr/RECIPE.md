@@ -77,6 +77,7 @@ Left to right, on a `#1c1d26` canvas with 1px `#131319` dividers and no system t
   - `Ctrl+Shift+R`: the review queue for this session.
   - `Ctrl+Shift+H`: past sessions to resume.
   - `Ctrl+Shift+U`: Preview, the dev servers in your terminals.
+  - `Ctrl+Shift+I`: a Browser pane beside the focused pane.
 - New chat rows fade in over 220ms. Running items pulse their dot's opacity on a 1.2s loop.
 
 ## Built from

@@ -74,6 +74,11 @@ export default class KodrPane extends View {
           run("layout.show", { id: "panel" });
           continue;
         }
+        // "kodr-pane.browser": a blank Browser pane beside the focused one.
+        if (c === "browser") {
+          if (p?.focused) run("pane.split", { direction: "right", pane: p.pane, mod: "kodr-browser", props: { url: "about:blank", key: Date.now().toString(36) } });
+          continue;
+        }
         // A copy that just appeared (the swap's new pane) mustn't swap straight back.
         if (c !== "toggle" || !p?.focused || Date.now() - this.born < 1500 || Date.now() - lastSwap < 1500) continue;
         if (p.mod === CHAT) this.toTerminal(p.pane, cx);
