@@ -56,3 +56,17 @@ const C = (x) => `<mark style="background-color: #f59e0bcc">${x}</mark>`;
 assert.equal(markMarkdown("fan fan", "fan", "c", 1), `${M("fan")} ${C("fan")}`);
 assert.equal(markMarkdown("fan", "fan", "c", 2, 2), C("fan"));
 console.log("blocks + find: ok");
+
+// A terminal draft: the input box between the last two rules; wrapped lines join, real line breaks stay.
+import { draftOf, clearKeys } from "./draft.js";
+const RULE = "─".repeat(30);
+const box = (...l) => ["● Earlier.", "", RULE, ...l, RULE, "  ⏵⏵ bypass permissions on"].join("\n");
+assert.deepEqual(draftOf(box("❯ ")), { text: "", lines: 0 });
+assert.deepEqual(draftOf(box('❯ Try "fix lint errors"')), { text: "", lines: 0 });
+assert.deepEqual(draftOf(box("❯ hello draft")), { text: "hello draft", lines: 1 });
+assert.deepEqual(draftOf(box("❯ first", "  second", "  " + "w".repeat(27), "  rest")), { text: "first\nsecond\n" + "w".repeat(27) + " rest", lines: 4 });
+assert.deepEqual(draftOf("❯ no box here"), { text: "", lines: 0 });
+assert.deepEqual(draftOf(box(" Do you want to proceed?", " ❯ 1. Yes")), { text: "", lines: 0 }); // a dialog, not the input
+assert.deepEqual(clearKeys(1), ["ctrl+e", "ctrl+u"]);
+assert.deepEqual(clearKeys(3), ["ctrl+e", "ctrl+u", "backspace", "ctrl+u", "backspace", "ctrl+u"]);
+console.log("draft: ok");

@@ -4,7 +4,7 @@
 // Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputState, Input } from "gpui-base";
-import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, run, setShared, shared, theme, settings, window, nextCommand } from "herdr";
+import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, terminals, notify, run, setShared, shared, theme, settings, window, nextCommand } from "herdr";
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 import { yapRow, yapStrip } from "./yap.js";
 import { crewRow } from "./crew.js";
@@ -12,6 +12,7 @@ import { splitBlocks, fenced } from "./blocks.js";
 import { turns, summary } from "./turns.js";
 import { hits as findHits, findRe, markMarkdown, countMarks, MARK } from "./find.js";
 import { ts, zoom, chatFont, codeFont, SIZES, FONTS } from "./size.js";
+import { draftOf, clearKeys } from "./draft.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -211,6 +212,7 @@ export default class KodrChat extends View {
             });
           }
           this.view = next;
+          if (next.draft && this.here()) this.adopt(cx);
           const draft = shared("kodr.fork.draft");
           if (draft?.session === next.session) { setShared("kodr.fork.draft", null); if (!this.input.value().trim()) this.input.set_value(draft.text); }
           this.error = null;
@@ -414,11 +416,42 @@ export default class KodrChat extends View {
     this.images = [];
     this.jump(cx);
     cx.spawn(async (cx) => {
+      await this.adopt(cx);
       if (now && busy) await hc(["interrupt", t]);
       await (text ? hc(["send", t, text]) : hc(["keys", t, "enter"]));
       this.dirty = true;
       cx.notify();
     });
+  }
+
+  // The person is in this chat: its pane is focused and covers the terminal (zoomed, or the terminal isn't in the tab).
+  here() {
+    const t = this.target, mine = terminals().find((x) => x.address === t)?.labels?.["kodr.chat"];
+    const p = mine && panes().find((x) => x.pane === mine);
+    return Boolean(p?.focused && (p.zoomed || !panes().some((x) => x.terminal === t && x.tab === p.tab)));
+  }
+
+  // Text typed in the terminal and not sent: hc send would wait on it (up to a minute after the last key), then paste
+  // the chat's message after it. It moves into the chat's box instead, ahead of what's there, and out of the terminal
+  // (Ctrl+Y there brings it back). Left alone if the terminal didn't let go of it.
+  async adopt(cx) {
+    const t = this.target;
+    if (!t || this.adopting) return false;
+    this.adopting = true;
+    try {
+      const read = async () => draftOf((await hc(["read", t]).catch(() => null))?.stdout ?? "");
+      const d = await read();
+      if (!d.text) return false;
+      await hc(["keys", t, ...clearKeys(d.lines)]);
+      if ((await read()).text) return false;
+      const v = this.input.value().trim(), next = v ? `${d.text}\n${v}` : d.text;
+      this.prevValue = next;
+      this.input.set_value(next);
+      this.input.set_selected_range({ start: next.length, end: next.length });
+      notify({ title: "Kodr", body: "Your unsent text from the terminal is in the chat box now.", level: "info" });
+      cx.notify();
+      return true;
+    } finally { this.adopting = false; }
   }
 
   // The PermissionRequest hook prints this file as its decision.

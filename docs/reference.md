@@ -11,6 +11,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 - Herdr restarts lost terminals (its core restarted or updated, a reboot) as shells and never reruns their command.
   When herdr starts, Kodr types `claude --resume <session>` (its launch) into each such shell whose Claude session
   never ended and runs nowhere else, and that herdr started after that Claude last wrote (a Claude killed in a shell you started stays down), once per terminal and session, and says how many it resumed (`feed/kodr-resume.mjs`).
+- Text typed in the terminal and not sent moves into the chat's box when you're in the chat (or when you send from
+  it), and leaves the terminal (Ctrl+Y there brings it back). Left there, it would hold the chat's message for up to a
+  minute and then land in front of it (`mod/kodr-chat/draft.js`).
 - While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
   **Queue | Steer** switch says; Ctrl+Enter does the other.
 - The chat reads like the terminal folds it: your message as a bubble on the right, one "Worked for 1m 32s · 6 tool
@@ -89,7 +92,7 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   headless Chromium (Edge or Chrome, found by `feed/kodr-browser.mjs`; `KODR_BROWSER` picks another) through CDP
   screencast frames, and sends clicks, drags, the wheel and keys back over CDP. One Chromium per machine, on CDP port
   9333 (`KODR_BROWSER_PORT`), with its own profile in `~/.kodr-herdr/browser` (extensions and sync off): your real
-  browser is never touched. Opened from Preview, by Ctrl/Cmd-clicking a `localhost` / `127.0.0.1` link in a terminal
+  browser is never touched. Opened blank with `Ctrl+Shift+I` (`kodr-pane.browser`, beside the focused pane), from Preview, by Ctrl/Cmd-clicking a `localhost` / `127.0.0.1` link in a terminal
   (the `kodr` layout's `link_handlers`; other links still go to your browser), or by
   `herdr-app do pane.split '{"direction":"right","mod":"kodr-browser","props":{"url":"http://localhost:3000","key":"any"}}'`.
   - Each pane is one Chromium window, and its tabs are that window's pages. The tab strip shows with two tabs or
@@ -101,8 +104,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   - States: Starting the browser…; Loading…; the page; `about:blank` shows how to start; Couldn't start the browser
     (no Edge/Chrome, or the port is taken) with Retry; The browser closed, with Reopen.
   - Agents: Kodr's Claude gets the `herdr-browser` MCP server (`feed/kodr-browser.mjs --mcp`, added with
-    `--mcp-config ~/.kodr-herdr/mcp.json` when [Deft](https://github.com/noxire-dev/deft) is installed). It is
-    Deft over CDP: `read_page` (page text plus numbered elements, a third of Playwright's tokens), `click`, `type`,
+    `--mcp-config ~/.kodr-herdr/mcp.json`; needs Node 22+). The tools are `feed/kodr-browser-tools.mjs`, ported from
+    Deft's CDP mode, with `feed/kodr-browser-page.js` run in an isolated world of the page: `read_page` (page text
+    plus numbered elements, a third of Playwright's tokens), `click`, `type`,
     `scroll`, `navigate` (`new_tab`), `switch_tab`, `list_tabs`, `close_tabs`, `screenshot`. Its first call starts the
     Chromium and, when no pane is open, splits one off the focused pane. The pane shows whichever of its tabs was
     activated last, by you or an agent; a new tab from an agent opens in the pane you last clicked into. Playwright
@@ -118,7 +122,7 @@ Pinned paths are put back as the base commit has them before the checks run, so 
 Bypass is offered (the session starts with `--allow-dangerously-skip-permissions`) but never the default.
 
 ## Keys (kodr layout)
-- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes and chat options. `Ctrl+F` (in a chat): find. `Ctrl+Shift+U`: Preview.
+- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes and chat options. `Ctrl+F` (in a chat): find. `Ctrl+Shift+U`: Preview. `Ctrl+Shift+I`: a Browser pane.
 - The installer adds these to `keys.json` under `layout:kodr`, only where the key is free.
 - Task lists need `CLAUDE_CODE_ENABLE_TASKS=true` in Claude's environment.
 
