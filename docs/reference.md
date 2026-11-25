@@ -5,7 +5,8 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 ## Use
 - `node bin/install.mjs` installs the mods, the Zed-style theme and the `kodr` layout into herdr,
   and adds **Claude (Kodr)** to herdr's new-agent menu (`+`).
-- In any Claude Code pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`). The switch is there only while a Claude runs in the terminal: when it exits, or is killed or crashes inside a shell (herdr keeps calling such a pane Claude Code), the header says shell, the switch goes, and an open chat closes back to the terminal (`feed/kodr-alive.mjs` checks the process tree). A Claude not
+- In any Claude Code pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`). Each agent keeps
+  the view you last picked: clicking it in the Agents sidebar opens its chat while that's open. The switch is there only while a Claude runs in the terminal: when it exits, or is killed or crashes inside a shell (herdr keeps calling such a pane Claude Code), the header says shell, the switch goes, and an open chat closes back to the terminal (`feed/kodr-alive.mjs` checks the process tree). A Claude not
   started from Claude (Kodr) is attached on the way (`feed/kodr-attach.mjs`): chat works, but permission cards,
   checkpoints and checks need the Kodr hooks.
 - Herdr restarts lost terminals (its core restarted or updated, a reboot) as shells and never reruns their command.
