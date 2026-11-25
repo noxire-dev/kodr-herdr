@@ -76,7 +76,7 @@ export default class KodrPane extends View {
         }
         // "kodr-pane.browser": a blank Browser pane beside the focused one.
         if (c === "browser") {
-          if (p?.focused) run("pane.split", { direction: "right", pane: p.pane, mod: "kodr-browser", props: { url: "about:blank", key: Date.now().toString(36) } });
+          if (p?.focused) run("pane.split", { direction: "right", pane: p.pane, mod: "herdr-browser", props: { url: "about:blank", key: Date.now().toString(36) } });
           continue;
         }
         // A copy that just appeared (the swap's new pane) mustn't swap straight back.

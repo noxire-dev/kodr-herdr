@@ -1,12 +1,12 @@
-// Browser pane: a window of Kodr's headless Chromium (feed/kodr-browser.mjs starts it, one per machine on CDP port
-// 9333), drawn from CDP screencast frames, with clicks, wheel and keys sent back over CDP. Each pane owns one
-// Chromium window; its tabs are that window's pages. Agents drive the same Chromium (Kodr gives its Claude
-// feed/kodr-browser-tools.mjs over MCP; Playwright connectOverCDP works too), and a tab they open or switch to in this window shows here.
+// Browser pane: a window of a headless Chromium (browser.mjs starts it, one per machine on CDP port 9333), drawn
+// from CDP screencast frames, with clicks, wheel and keys sent back over CDP. Each pane owns one Chromium window;
+// its tabs are that window's pages. Agents drive the same Chromium (the herdr-browser MCP server, tools.mjs;
+// Playwright connectOverCDP works too), and a tab they open or switch to in this window shows here.
 // Props: { url, key }. The pane remembers its tab (localStorage, per props), so a restored layout or a reload
 // reattaches to its window; key (any unique string) keeps two panes on the same URL apart.
 //
 // Herdr can't embed a webview, and fs.writeFile drops binary data, so each JPEG frame is written as a small SVG
-// wrapping it as a data URL, alternating two files in mods/kodr-browser-frames: herdr reloads a changed image only
+// wrapping it as a data URL, a new file per frame in mods/herdr-browser-frames: herdr reloads a changed image only
 // under mods/, and a write inside a mod's own folder reloads that mod.
 // ponytail: a frame is a ~300 KB file write, and the strip polls /json/list (the only place CDP says which tab was
 // activated); a native webview element in herdr-app replaces both.
@@ -17,8 +17,8 @@ import { WebSocket } from "websocket";
 import * as fs from "fs/promises";
 import { toUrl, keyToCdp, fit, toPage, strip } from "./input.js";
 
-const DIR = "mods/kodr-browser-frames";
-const ICON = "mods/kodr-browser";
+const DIR = "mods/herdr-browser-frames";
+const ICON = "mods/herdr-browser";
 const BAR = 34; // toolbar height
 const TABS = 28; // tab strip height, shown with two tabs or more
 const POLL = 700;
@@ -29,11 +29,14 @@ const KEEP = 40; // frame files kept; the ones still on screen are never removed
 export default class Browser extends View {
   init(_p, cx) {
     this.url = props()?.url || "about:blank";
+    // What this pane keeps across reloads, keyed by its props: herdr's localStorage is shared by every pane (and mod),
+    // so a fixed key made every pane reattach to the same tab and write the same frame files.
+    this.store = `herdr-browser:${props()?.key ?? ""}:${this.url}`;
     // Frame files are named per pane and kept across reloads (which skip close()), so they never pile up.
     let id = null;
-    try { id = localStorage.getItem("frames"); } catch {}
+    try { id = localStorage.getItem(`${this.store}:frames`); } catch {}
     this.id = id || Math.random().toString(36).slice(2, 10);
-    try { localStorage.setItem("frames", this.id); } catch {}
+    try { localStorage.setItem(`${this.store}:frames`, this.id); } catch {}
     this.n = 0;
     this.frame = null; // { path, width, height }: the last frame, in page (CSS) pixels
     this.state = "starting"; // starting | ready | error | gone
@@ -74,11 +77,12 @@ export default class Browser extends View {
   }
 
   async connect(cx, gen) {
-    const config = JSON.parse((await readTextFile(`${home()}/.kodr-herdr/config.json`)) ?? "null");
-    if (!config?.node) throw new Error("Kodr isn't installed: run node bin/install.mjs");
-    const r = await exec(config.node, [`${config.root}/feed/kodr-browser.mjs`], { timeout: 20_000 });
+    // Written by install.mjs: where Node and browser.mjs are.
+    const config = JSON.parse((await readTextFile(`${home()}/.herdr-browser/config.json`).catch(() => null)) ?? "null");
+    if (!config?.node) throw new Error("herdr-browser isn't installed: run node install.mjs in its folder");
+    const r = await exec(config.node, [`${config.root}/browser.mjs`], { timeout: 20_000 });
     const out = JSON.parse(r.stdout || "{}");
-    if (!out.ok) throw new Error(out.error || r.stderr.trim() || "kodr-browser didn't answer");
+    if (!out.ok) throw new Error(out.error || r.stderr.trim() || "browser.mjs didn't answer");
     this.port = out.port;
     const version = await (await fetch(`http://127.0.0.1:${out.port}/json/version`)).json();
     this.ws = await WebSocket.connect(version.webSocketDebuggerUrl);
@@ -89,7 +93,7 @@ export default class Browser extends View {
     // Reattach to this pane's window when its tab is still open: herdr reloads a mod without calling close(), and a
     // restored layout should come back to the same tabs, not leave them running unseen.
     let mine = null;
-    try { mine = localStorage.getItem("target"); } catch {}
+    try { mine = localStorage.getItem(`${this.store}:target`); } catch {}
     const pages = await this.list();
     const target = pages.find((p) => p.id === mine)?.id ?? (await this.send("Target.createTarget", { url: this.url, newWindow: true }))?.targetId;
     if (!target) throw new Error("Chromium didn't open a page");
@@ -154,7 +158,7 @@ export default class Browser extends View {
   async show(target, cx) {
     this.detach();
     this.target = target;
-    try { localStorage.setItem("target", target); } catch {}
+    try { localStorage.setItem(`${this.store}:target`, target); } catch {}
     const info = (await this.send("Target.getTargetInfo", { targetId: target }))?.targetInfo;
     this.setUrl(info?.url ?? "about:blank");
     const s = (await this.send("Target.attachToTarget", { targetId: target, flatten: true }))?.sessionId;

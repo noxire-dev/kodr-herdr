@@ -1,4 +1,4 @@
-// node mod/kodr-browser/input.check.mjs
+// node mod/herdr-browser/input.check.mjs
 import assert from "node:assert/strict";
 import { toUrl, keyToCdp, fit, toPage, strip } from "./input.js";
 
@@ -41,4 +41,4 @@ assert.deepEqual(s.tabs.map((t) => t.id), ["a", "b"]); assert.equal(s.tabs[0].ti
 s = strip(s.tabs, [p("c"), p("b")]); // a closed, c opened (by an agent) and active
 assert.deepEqual(s.tabs.map((t) => t.id), ["b", "c"]); assert.equal(s.front, "c");
 assert.deepEqual(strip(s.tabs, []), { tabs: [], front: null });
-console.log("kodr-browser input check ok");
+console.log("herdr-browser input check ok");

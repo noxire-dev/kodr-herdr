@@ -1,21 +1,21 @@
 #!/usr/bin/env node
 // Starts (or finds) the headless Chromium the Browser pane draws: one per machine, on a fixed CDP port, its
-// own profile in ~/.kodr-herdr/browser so your real browser is never touched. The mod execs this, reads
+// own profile in ~/.herdr-browser/profile so your real browser is never touched. The mod execs this, reads
 // {ok, port, browser} and talks CDP itself. Agents attach to the same port (Playwright connectOverCDP).
-//   node feed/kodr-browser.mjs           start or reuse, print JSON
-//   node feed/kodr-browser.mjs --stop    close it
-//   node feed/kodr-browser.mjs --mcp     the herdr-browser MCP server for Kodr's Claude (kodr-browser-tools.mjs)
-//   node feed/kodr-browser.mjs --self-check
-// KODR_BROWSER picks the executable, KODR_BROWSER_PORT the port (default 9333).
+//   node browser.mjs           start or reuse, print JSON
+//   node browser.mjs --stop    close it
+//   node browser.mjs --mcp     the herdr-browser MCP server for agents (tools.mjs)
+//   node browser.mjs --self-check
+// HERDR_BROWSER picks the executable, HERDR_BROWSER_PORT the port (default 9333).
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const PORT = Number(process.env.KODR_BROWSER_PORT) || 9333;
+export const PORT = Number(process.env.HERDR_BROWSER_PORT) || 9333;
 
 export function candidates(platform = process.platform, env = process.env) {
-  if (env.KODR_BROWSER) return [env.KODR_BROWSER];
+  if (env.HERDR_BROWSER) return [env.HERDR_BROWSER];
   if (platform === "win32") {
     const pf = [env["ProgramFiles(x86)"], env.ProgramFiles, env.LOCALAPPDATA].filter(Boolean);
     return pf.flatMap((d) => [join(d, "Microsoft/Edge/Application/msedge.exe"), join(d, "Google/Chrome/Application/chrome.exe")]);
@@ -42,8 +42,8 @@ async function start() {
   const running = await version(PORT);
   if (running) return { ok: true, port: PORT, browser: running.Browser };
   const exe = candidates().find((p) => existsSync(p));
-  if (!exe) return { error: "No Edge or Chrome found. Install one, or set KODR_BROWSER to a Chromium executable." };
-  const child = spawn(exe, args(PORT, join(homedir(), ".kodr-herdr", "browser")), { detached: true, stdio: "ignore", windowsHide: true });
+  if (!exe) return { error: "No Edge or Chrome found. Install one, or set HERDR_BROWSER to a Chromium executable." };
+  const child = spawn(exe, args(PORT, join(homedir(), ".herdr-browser", "profile")), { detached: true, stdio: "ignore", windowsHide: true });
   child.unref();
   for (let i = 0; i < 50; i++) {
     const v = await version(PORT);
@@ -62,12 +62,12 @@ async function pages() {
   try { return (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).filter((t) => t.type === "page"); } catch { return []; }
 }
 
-// `--mcp`: the herdr-browser MCP server (stdio, a JSON-RPC message per line) Kodr's Claude gets; the tools are in
-// kodr-browser-tools.mjs. Before each tool call it makes sure the browser runs and that a Browser pane shows it:
+// `--mcp`: the herdr-browser MCP server (stdio, a JSON-RPC message per line) agents get; the tools are in
+// tools.mjs. Before each tool call it makes sure the browser runs and that a Browser pane shows it:
 // with no pages open it splits one off the focused pane (ponytail: herdr's CLI can't name the agent's own pane),
 // so an agent's first browser call opens the pane beside it.
 async function mcp() {
-  const { CdpBrowser, connectCdp, handle, pageJs } = await import("./kodr-browser-tools.mjs");
+  const { CdpBrowser, connectCdp, handle, pageJs } = await import("./tools.mjs");
   const browser = new CdpBrowser(() => connectCdp(`http://127.0.0.1:${PORT}`), pageJs());
   const { createInterface } = await import("node:readline");
   for await (const line of createInterface({ input: process.stdin })) {
@@ -85,8 +85,8 @@ async function ensurePane() {
   const started = await start();
   if (!started.ok) throw new Error(started.error);
   if ((await pages()).length) return;
-  const config = JSON.parse(readFileSync(join(homedir(), ".kodr-herdr", "config.json"), "utf8"));
-  const split = { direction: "right", mod: "kodr-browser", props: { url: "about:blank", key: Date.now().toString(36) } };
+  const config = JSON.parse(readFileSync(join(homedir(), ".herdr-browser", "config.json"), "utf8"));
+  const split = { direction: "right", mod: "herdr-browser", props: { url: "about:blank", key: Date.now().toString(36) } };
   spawn(config.herdrApp, ["do", "pane.split", JSON.stringify(split)], { stdio: "ignore", windowsHide: true });
   for (let i = 0; i < 50 && !(await pages()).length; i++) await new Promise((r) => setTimeout(r, 200));
 }
@@ -106,10 +106,10 @@ function selfCheck() {
   const w = candidates("win32", { ProgramFiles: "C:\\PF", "ProgramFiles(x86)": "C:\\PF86" });
   assert(w[0].endsWith("msedge.exe") && w[0].startsWith("C:\\PF86"), "windows prefers Edge in Program Files (x86)");
   assert(candidates("darwin", {})[0] === "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "mac app bundle path");
-  assert(candidates("win32", { KODR_BROWSER: "x" })[0] === "x", "KODR_BROWSER wins");
+  assert(candidates("win32", { HERDR_BROWSER: "x" })[0] === "x", "HERDR_BROWSER wins");
   const a = args(9333, "/p");
   assert(a.includes("--remote-debugging-port=9333") && a.includes("--user-data-dir=/p") && a[0] === "--headless=new", "args");
-  console.log("kodr-browser self-check ok");
+  console.log("herdr-browser self-check ok");
 }
 
 if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, "/").replace(/^\//, "")}`) {

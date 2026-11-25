@@ -1,7 +1,7 @@
 // The Browser pane's agent tools: read_page, click, type, tabs, screenshot, over the Chrome DevTools Protocol of
-// the pane's Chromium. Served over MCP by `node feed/kodr-browser.mjs --mcp`. Ported from Deft's CDP mode
-// (github.com/noxire-dev/deft, MIT, same author) so Kodr needs nothing but Node and Edge/Chrome.
-// kodr-browser-page.js runs in an isolated world, so the page can't see or tamper with it.
+// the pane's Chromium. Served over MCP by `node browser.mjs --mcp`. Ported from Deft's CDP mode
+// (same author, MIT), so all it needs is Node and Edge/Chrome.
+// page.js runs in an isolated world, so the page can't see or tamper with it.
 // "Active" is the most recently activated page: /json/list orders targets that way.
 // ponytail: top frame only; iframes need a session per out-of-process frame. No uploads.
 import { readFileSync } from "node:fs";
@@ -43,7 +43,7 @@ export async function connectCdp(endpoint) {
   };
 }
 
-export const pageJs = () => readFileSync(new URL("./kodr-browser-page.js", import.meta.url), "utf8");
+export const pageJs = () => readFileSync(new URL("./page.js", import.meta.url), "utf8");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const STALE = (ref) => new Error(`No element ${ref}; refs are stale. Call read_page again.`);
@@ -101,7 +101,7 @@ export class CdpBrowser {
 
   // The page script lives in one isolated world per document; a navigation destroys it, and with it the refs.
   async inPage(target, fn, args = []) {
-    const call = `globalThis.__kodr[${JSON.stringify(fn)}](...${JSON.stringify(args)})`;
+    const call = `globalThis.__herdrBrowser[${JSON.stringify(fn)}](...${JSON.stringify(args)})`;
     for (let attempt = 0; ; attempt++) {
       const cdp = await this.conn(), s = await this.session(target);
       let ctx = this.worlds.get(s);
@@ -109,7 +109,7 @@ export class CdpBrowser {
         if (!ctx) {
           const { frameTree } = await cdp.send("Page.getFrameTree", {}, s);
           if (!/^(https?|file|data):/.test(frameTree.frame.url)) throw new Error(`Tab ${this.num(target)} shows ${frameTree.frame.url}; navigate it to a web page first.`);
-          ctx = (await cdp.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "kodr" }, s)).executionContextId;
+          ctx = (await cdp.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "herdr-browser" }, s)).executionContextId;
           await this.evaluate(target, this.pageJs, ctx);
           this.worlds.set(s, ctx);
         }

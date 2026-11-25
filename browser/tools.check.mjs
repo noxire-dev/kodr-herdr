@@ -1,6 +1,6 @@
-// node feed/kodr-browser-tools.check.mjs: the agent tools against a fake CDP (no browser).
+// node tools.check.mjs: the agent tools against a fake CDP (no browser).
 import assert from "node:assert/strict";
-import { CdpBrowser, handle, pageJs } from "./kodr-browser-tools.mjs";
+import { CdpBrowser, handle, pageJs } from "./tools.mjs";
 
 // Targets in activation order, a window per target, and an isolated world that a navigation destroys.
 const tabs = [
@@ -44,7 +44,7 @@ assert.match(textOf(await b.call("list_tabs", {})), /^1 \(active, pane 1\) Shop 
 assert.match(textOf(await b.call("read_page", {})), /Shop\nhttps:\/\/shop\.test\/\n\nHi\n\nInteractive elements:\n\[1\] button "Buy"/);
 await b.call("click", { ref: 1 });
 assert.equal(log.filter(([m]) => m === "Page.createIsolatedWorld").length, 1);
-assert.match(log.find(([m, p]) => m === "Runtime.evaluate" && p.contextId)[1].expression, /globalThis\.__kodr = /);
+assert.match(log.find(([m, p]) => m === "Runtime.evaluate" && p.contextId)[1].expression, /globalThis\.__herdrBrowser = /);
 await assert.rejects(b.call("click", { ref: 9 }), /refs are stale/);
 
 // switching makes B active; a new tab opens in the active tab's window (pane) and becomes active
@@ -74,4 +74,4 @@ const bad = await handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: 
 assert.equal(bad.result.isError, true);
 assert.equal(opened, 1);
 assert.equal(await handle({ jsonrpc: "2.0", method: "notifications/initialized" }, b, before), null);
-console.log("kodr-browser-tools check ok");
+console.log("herdr-browser tools check ok");

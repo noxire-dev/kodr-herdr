@@ -20,7 +20,7 @@ const SPECIAL = {
 const EDIT = { a: "selectAll", z: "undo", y: "redo" };
 
 // A herdr KeyEvent → { send: [CDP Input.dispatchKeyEvent params…] } | { copy, cut } | { paste } | null.
-// null leaves the key to herdr: Ctrl+Shift chords (Kodr's and herdr's keys) and bare modifiers.
+// null leaves the key to herdr: Ctrl+Shift chords (herdr's keys, and any a layout adds) and bare modifiers.
 export function keyToCdp(e, mac = false) {
   const m = e.modifiers ?? {};
   const primary = mac ? m.platform : m.control;

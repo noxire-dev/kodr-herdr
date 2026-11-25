@@ -1,8 +1,8 @@
-// Evaluated in an isolated world of each page the Browser pane's agent tools touch (feed/kodr-browser-tools.mjs
+// Evaluated in an isolated world of each page the Browser pane's agent tools touch (tools.mjs
 // calls these by name). Page scripts can't see or tamper with it. From Deft's page.js.
 
-globalThis.__kodr = (() => {
-  const S = (window.__kodrAgent ??= {}); // survives re-injection: refs and cursor state for this document
+globalThis.__herdrBrowser = (() => {
+  const S = (window.__herdrBrowserAgent ??= {}); // survives re-injection: refs and cursor state for this document
 
   // Refs live in a Map, not attributes: they reach into shadow roots and never touch the page's DOM.
   function getRef(ref) {

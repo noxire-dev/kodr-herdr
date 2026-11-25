@@ -106,9 +106,9 @@ Every feature in detail, with command names for scripts and keys, is in [docs/re
 
 ## What Kodr writes where
 
-- `~/.kodr-herdr/`: per-terminal state (`t/<terminal>/`), `config.json`, `repos.json`, `mission.log`, and `browser/`
-  (the Browser pane's Chromium profile).
-- `~/.config/herdr-app/mods/kodr-browser-frames/`: the Browser pane's recent frames (up to 40 files per open pane, removed when it closes).
+- `~/.kodr-herdr/`: per-terminal state (`t/<terminal>/`), `config.json`, `repos.json` and `mission.log`.
+- `~/.herdr-browser/`: the Browser pane's Chromium profile (`profile/`) and `config.json`.
+- `~/.config/herdr-app/mods/herdr-browser-frames/`: the Browser pane's recent frames (up to 40 files per open pane, removed when it closes).
 - `~/.kodr-herdr/mcp.json`: the `herdr-browser` MCP server Kodr's Claude starts with.
 - Herdr's home: the mods, theme, layout, a `programs.json` entry and key bindings.
 - Your repos: checkpoint refs under `refs/kodr/`, and Mission's worktrees under Herdr's worktree folder.

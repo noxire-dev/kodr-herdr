@@ -1,5 +1,5 @@
 // Preview: the dev servers running in herdr's terminals (feed/kodr-ports.mjs), this space's first.
-// Enter opens one in a Browser pane (mod/kodr-browser) beside the focused pane, a page agents can drive over CDP;
+// Enter opens one in a Browser pane (herdr-browser, browser/) beside the focused pane, a page agents can drive over CDP;
 // Deft opens it in the browser the agent drives through Deft's tools (only when Deft is installed); Ctrl+Enter
 // (or Browser) opens it in the default browser. ↑/↓ pick,
 // Esc leaves. Rescans every 4 s while open. Opened with Ctrl+Shift+U (mod.open:kodr-preview).
@@ -64,7 +64,7 @@ export default class Preview extends View {
   open(s, how, cx) {
     if (!s || this.opening) return;
     if (how === "browser") { cx.open_url(s.url); return this.close(); }
-    if (how === "pane") { run("pane.split", { direction: "right", mod: "kodr-browser", props: { url: s.url, key: Date.now().toString(36) } }); return this.close(); }
+    if (how === "pane") { run("pane.split", { direction: "right", mod: "herdr-browser", props: { url: s.url, key: Date.now().toString(36) } }); return this.close(); }
     this.opening = s.port;
     this.note = null;
     cx.notify();

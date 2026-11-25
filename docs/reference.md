@@ -89,13 +89,14 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   `npm run dev` included). Enter (or **Pane**) opens it in a Browser pane beside the focused pane; **Deft** opens it in
   Deft (a browser extension that lets the agent drive your browser; not published yet; the button shows only when Deft is
   installed); Ctrl+Enter or **Browser** opens the default browser. `feed/kodr-ports.mjs` does the scan and the Deft call.
-- Browser pane (`mod/kodr-browser`): a web page inside herdr. Herdr's mods can't embed a webview, so the pane shows a
-  headless Chromium (Edge or Chrome, found by `feed/kodr-browser.mjs`; `KODR_BROWSER` picks another) through CDP
+- Browser pane (herdr-browser, in `browser/`, also published on its own as noxire-dev/herdr-browser; Kodr's install
+  installs it): a web page inside herdr. Herdr's mods can't embed a webview, so the pane shows a
+  headless Chromium (Edge or Chrome, found by `browser/browser.mjs`; `HERDR_BROWSER` picks another) through CDP
   screencast frames, and sends clicks, drags, the wheel and keys back over CDP. One Chromium per machine, on CDP port
-  9333 (`KODR_BROWSER_PORT`), with its own profile in `~/.kodr-herdr/browser` (extensions and sync off): your real
+  9333 (`HERDR_BROWSER_PORT`), with its own profile in `~/.herdr-browser/profile` (extensions and sync off): your real
   browser is never touched. Opened blank with `Ctrl+Shift+I` (`kodr-pane.browser`, beside the focused pane), from Preview, by Ctrl/Cmd-clicking a `localhost` / `127.0.0.1` link in a terminal
   (the `kodr` layout's `link_handlers`; other links still go to your browser), or by
-  `herdr-app do pane.split '{"direction":"right","mod":"kodr-browser","props":{"url":"http://localhost:3000","key":"any"}}'`.
+  `herdr-app do pane.split '{"direction":"right","mod":"herdr-browser","props":{"url":"http://localhost:3000","key":"any"}}'`.
   - Each pane is one Chromium window, and its tabs are that window's pages. The tab strip shows with two tabs or
     more; a tab's × closes it. Ctrl+T (Cmd on macOS) or **+** opens a tab, Ctrl+W closes one, Ctrl+Tab cycles. A link
     that opens a new tab or window opens in the strip. Closing the last tab leaves a blank one: a pane is never empty.
@@ -104,16 +105,16 @@ Every feature in detail, with the command names scripts and keys can use. The RE
     `http://127.0.0.1:9333`) and open in the default browser.
   - States: Starting the browser…; Loading…; the page; `about:blank` shows how to start; Couldn't start the browser
     (no Edge/Chrome, or the port is taken) with Retry; The browser closed, with Reopen.
-  - Agents: Kodr's Claude gets the `herdr-browser` MCP server (`feed/kodr-browser.mjs --mcp`, added with
-    `--mcp-config ~/.kodr-herdr/mcp.json`; needs Node 22+). The tools are `feed/kodr-browser-tools.mjs`, ported from
-    Deft's CDP mode, with `feed/kodr-browser-page.js` run in an isolated world of the page: `read_page` (page text
+  - Agents: Kodr's Claude gets the `herdr-browser` MCP server (`browser/browser.mjs --mcp`, added with
+    `--mcp-config ~/.kodr-herdr/mcp.json`; needs Node 22+). The tools are `browser/tools.mjs`, ported from
+    Deft's CDP mode, with `browser/page.js` run in an isolated world of the page: `read_page` (page text
     plus numbered elements, a third of Playwright's tokens), `click`, `type`,
     `scroll`, `navigate` (`new_tab`), `switch_tab`, `list_tabs`, `close_tabs`, `screenshot`. Its first call starts the
     Chromium and, when no pane is open, splits one off the focused pane. The pane shows whichever of its tabs was
     activated last, by you or an agent; a new tab from an agent opens in the pane you last clicked into. Playwright
     `chromium.connectOverCDP("http://127.0.0.1:9333")` works too.
   - A pane's tabs survive a mod reload and a herdr restart (it reattaches to its window); closing the pane closes its
-    tabs. `node feed/kodr-browser.mjs --stop` closes the Chromium; `--uninstall` does too.
+    tabs. `node browser/browser.mjs --stop` closes the Chromium; `--uninstall` does too.
   - Clipboard: Ctrl+C/X/V (Cmd on macOS) use your system clipboard. Ctrl+Shift chords stay herdr's.
   - Limits: it's frames, not a native view: expect some lag on animation and video, no IME, no file pickers or
     downloads, and the display scale is 1 on Windows/Linux, 2 on macOS (herdr doesn't expose it).
@@ -131,6 +132,6 @@ Bypass is offered (the session starts with `--allow-dangerously-skip-permissions
 - `hooks/kodr-hook.mjs`: SessionStart, PermissionRequest and Stop hooks, loaded only via
   `claude --settings ~/.kodr-herdr/claude-settings.json`. `kodr-verify.mjs` runs checks detached.
 - `feed/kodr-feed.mjs`: the transcript's tail as chat rows; `feed/kodr-complete.mjs`: commands, skills, files.
-- `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`, `mod/kodr-preview` (with `feed/kodr-ports.mjs`), `mod/kodr-browser` (with `feed/kodr-browser.mjs`); `herdr/` theme and layout.
+- `mod/kodr-chat`, `mod/kodr-pane`, `mod/kodr-review`, `mod/kodr-preview` (with `feed/kodr-ports.mjs`), `browser/` (herdr-browser: `mod/herdr-browser`, `browser.mjs`, `tools.mjs`, `install.mjs`); `herdr/` theme and layout.
 
-Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node feed/kodr-stages.mjs --self-check`, `node feed/kodr-todo.mjs --self-check`, `node feed/kodr-crew.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`, `node mod/kodr-browser/input.check.mjs`, `node feed/kodr-browser.mjs --self-check`.
+Self-checks: `node lib/checkpoint.mjs`, `node lib/verify.mjs`, `node feed/kodr-feed.mjs --self-check`, `node hooks/kodr-hook.check.mjs`, `node mod/kodr-chat/blocks.check.mjs`, `node mod/kodr-chat/turns.check.mjs`, `node feed/kodr-mission.mjs --self-check`, `node feed/kodr-ports.mjs --self-check`, `node lib/tasks.mjs`, `node feed/kodr-yap.mjs --self-check`, `node feed/kodr-stages.mjs --self-check`, `node feed/kodr-todo.mjs --self-check`, `node feed/kodr-crew.mjs --self-check`, `node mod/kodr-mission/board.check.mjs`, `node mod/kodr-pane/attention.check.mjs`, `node browser/mod/herdr-browser/input.check.mjs`, `node browser/browser.mjs --self-check`, `node browser/tools.check.mjs`.
