@@ -12,7 +12,7 @@ import { splitBlocks, fenced } from "./blocks.js";
 import { turns, summary } from "./turns.js";
 import { hits as findHits, findRe, markMarkdown, countMarks, MARK } from "./find.js";
 import { ts, zoom, chatFont, codeFont, SIZES, FONTS } from "./size.js";
-import { draftOf, clearKeys } from "./draft.js";
+import { draftOf, clearKeys, dropImageKeys } from "./draft.js";
 
 const root = () => `${home()}/.kodr-herdr`;
 const termDir = (terminal) => `${root()}/t/${terminal}`;
@@ -143,10 +143,13 @@ export default class KodrChat extends View {
         // Ctrl+F's bar from a script, in the chat of one terminal only (never every open chat):
         // kodr-chat.find:<terminal>:<query>, find-next:<terminal>, find-prev:<terminal>, find-close:<terminal>.
         // The composer from a script, for screenshots of its menus: kodr-chat.compose:<terminal>:<text>, menu-down:<terminal>.
-        else if (/^(compose|menu-down):/.test(c)) {
+        // Pasting the clipboard's image and its × too: kodr-chat.paste-image:<terminal>, drop-image:<terminal>:<n from 0>.
+        else if (/^(compose|menu-down|paste-image|drop-image):/.test(c)) {
           const [verb, term, ...text] = c.split(":");
           if (term !== this.target) continue;
           if (verb === "menu-down") this.menuMove(1, cx);
+          else if (verb === "paste-image") this.pasteImage(cx);
+          else if (verb === "drop-image") this.dropImage(Number(text[0]), cx);
           else { const v = text.join(":"); this.input.set_value(v); this.input.set_selected_range({ start: v.length, end: v.length }); this.prevValue = v; this.complete(cx); }
         }
         else if (/^find(-next|-prev|-close)?:/.test(c)) {
@@ -381,6 +384,19 @@ export default class KodrChat extends View {
         if (r?.stdout.includes("ok")) { shot.path = rel; cx.notify(); }
       }
       await hc(["keys", t, win ? "alt+v" : "ctrl+v"]);
+      shot.landed = true;
+    });
+  }
+
+  // A pasted image's ×: it leaves the preview and Claude's input (after its own paste has landed there).
+  dropImage(k, cx) {
+    const t = this.target, n = this.images.length, shot = this.images[k];
+    if (!t || !shot) return;
+    this.images.splice(k, 1);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      for (let w = 0; !shot.landed && w < 50; w++) await cx.sleep(200);
+      await hc(["keys", t, ...dropImageKeys(n, k)]);
     });
   }
 
@@ -1144,11 +1160,16 @@ export default class KodrChat extends View {
       .child(v_flex().id("composer").rounded(8).border_1().border_color(this.typing ? t.accent : t.border).bg(t.surface).shadow_md()
         // Pasted images, before sending: a thumbnail each (a chip while the copy is still being made).
         .when(this.images.length > 0, (el) => el.child(h_flex().px(10).pt(10).gap(8).items_end()
-          .children(this.images.map((im, k) => im.path
-            ? image(im.path).id(`pi${k}`).h(64).max_w(160).rounded(4).border_1().border_color(t.border)
-            : h_flex().id(`pi${k}`).h(64).w(88).items_center().justify_center().rounded(4).border_1().border_color(t.border).text_color(t.dim)
-                .child(svg(icon("image")).size(16))))
-          .child(div().pb(2).text_size(ts(12.5)).text_color(t.dim).child(`In Claude's input · sent with your message`))))
+          .children(this.images.map((im, k) => div().id(`pw${k}`).relative()
+            .child(im.path
+              ? image(im.path).id(`pi${k}`).h(64).max_w(160).rounded(4).border_1().border_color(t.border)
+              : h_flex().id(`pi${k}`).h(64).w(88).items_center().justify_center().rounded(4).border_1().border_color(t.border).text_color(t.dim)
+                  .child(svg(icon("image")).size(16)))
+            // ×: out of the chat and out of Claude's input.
+            .child(div().id(`px${k}`).absolute().top(4).right(4).size(18).flex().items_center().justify_center().rounded(4)
+              .bg(t.background).border_1().border_color(t.border).text_color(t.muted).cursor_pointer()
+              .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.dropImage(k, cx))
+              .child(svg(icon("x")).size(10)))))))
         .child(div().id("editor").px(16).pt(14).pb(8).on_key_down((e, cx) => this.onKey(e, cx))
           .when(Boolean(this.menu) && !this.modeMenu, (el) => el.key_context("KodrMenu"))
           .on_action("kodr_menu_up", (_e, cx) => this.menuMove(-1, cx))

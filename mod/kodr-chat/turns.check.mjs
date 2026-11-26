@@ -45,4 +45,10 @@ const crewed = turns([u("split it"), { kind: "tool", name: "Bash", summary: "yap
 assert.deepEqual(crewed.map((x) => x.kind), ["user", "turn", "aside"]);
 assert.deepEqual([crewed[1].work.length, crewed[1].answer.text, crewed[2].row.goal], [1, "handed it", 3]);
 
+// A stop hook sent Claude back after its report: the report is an answer, the note says why it went on, the rest is a turn.
+const hooked = turns([u("clean the backlog"), tool("a"), say("Done. The backlog is empty."), { kind: "stop", text: "A stop hook sent Claude back to work: x" },
+  tool("b"), say("Leaving the contrast findings."), end(1000)], true);
+assert.deepEqual(hooked.map((x) => x.kind), ["user", "turn", "aside", "turn"]);
+assert.deepEqual([hooked[1].answer.text, hooked[2].row.kind, hooked[3].answer.text], ["Done. The backlog is empty.", "stop", "Leaving the contrast findings."]);
+
 console.log("turns: ok");

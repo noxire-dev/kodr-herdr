@@ -58,7 +58,7 @@ assert.equal(markMarkdown("fan", "fan", "c", 2, 2), C("fan"));
 console.log("blocks + find: ok");
 
 // A terminal draft: the input box between the last two rules; wrapped lines join, real line breaks stay.
-import { draftOf, clearKeys } from "./draft.js";
+import { draftOf, clearKeys, dropImageKeys } from "./draft.js";
 const RULE = "─".repeat(30);
 const box = (...l) => ["● Earlier.", "", RULE, ...l, RULE, "  ⏵⏵ bypass permissions on"].join("\n");
 assert.deepEqual(draftOf(box("❯ ")), { text: "", lines: 0 });
@@ -71,4 +71,6 @@ assert.deepEqual(draftOf(box("❯ [Image #1] ")), { text: "", lines: 0 }); // th
 assert.deepEqual(draftOf(box("❯ look [Pasted text #2 +40 lines]")), { text: "", lines: 0 });
 assert.deepEqual(clearKeys(1), ["ctrl+e", "ctrl+u"]);
 assert.deepEqual(clearKeys(3), ["ctrl+e", "ctrl+u", "backspace", "ctrl+u", "backspace", "ctrl+u"]);
+assert.deepEqual(dropImageKeys(3, 1), ["ctrl+e", "left", "left", "backspace", "backspace"]); // the middle of three
+assert.deepEqual(dropImageKeys(2, 1), ["ctrl+e", "backspace", "backspace"]); // the last
 console.log("draft: ok");

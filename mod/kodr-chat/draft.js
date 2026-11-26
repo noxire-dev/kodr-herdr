@@ -25,3 +25,7 @@ export function draftOf(screen) {
 
 // Keys that empty the box from its end: each line's text, then the line break before it (Ctrl+Y in the terminal undoes it).
 export const clearKeys = (lines) => ["ctrl+e", "ctrl+u", ...Array.from({ length: Math.max(0, lines - 1) }, () => ["backspace", "ctrl+u"]).flat()];
+
+// Keys that take the i-th of n pasted images out of Claude's input, which holds just them as "[Image #a] [Image #b] ":
+// from the end, past each later one and its space (a placeholder moves and deletes as one), then it and its space.
+export const dropImageKeys = (n, i) => ["ctrl+e", ...Array(Math.max(0, 2 * (n - 1 - i))).fill("left"), "backspace", "backspace"];

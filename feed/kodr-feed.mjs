@@ -189,6 +189,12 @@ export function feed(t) {
       for (const c of [].concat(l.attachment.content ?? [])) for (const m of yapMessages(String(c))) rows.push(m);
       continue;
     }
+    // Claude stopped and a Stop hook handed it more to read, so it went on: what it said before is an answer the
+    // terminal shows, and the work after it is a turn of its own (turns.js splits at this row).
+    if (l.type === "system" && l.subtype === "stop_hook_summary" && l.hookAdditionalContext?.length) {
+      rows.push({ kind: "stop", text: "A stop hook sent Claude back to work" });
+      continue;
+    }
     // After auto-compaction Claude Code writes its summary as a user line; the terminal shows only a divider.
     if (l.type === "user" && l.isCompactSummary) { rows.push({ kind: "note", text: "Context compacted: earlier turns were summarized for Claude" }); continue; }
     if (l.type === "user" && !l.isMeta) {
