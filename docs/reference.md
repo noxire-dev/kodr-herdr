@@ -19,8 +19,10 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   **Queue | Steer** switch says; Ctrl+Enter does the other.
 - The chat reads like the terminal folds it: your message as a bubble on the right, one "Worked for 1m 32s · 6 tool
   calls · 2 edits ›" line holding the turn's narration, thinking and tool calls (click to open), the answer, and a
-  changed-files card with Review →. While Claude works, the line reads "Working for …" over what it last said and a live
-  block mirroring the terminal's spinner and current step; permission and question cards never hide in the fold.
+  changed-files card with Review →. While Claude works, the turn stays open as the terminal shows it ("Working for …" over
+  each step as it happens, down to the terminal's spinner line) and folds when it ends; click the line to fold it early
+  (it then shows what Claude last said and its current step). A spinner on Claude's screen counts as working even when
+  herdr's status lags. Permission and question cards never hide in the fold.
 - The chat: `/` commands, `$` skills, `@` files, paste an image, drop a file. The menus list everything Claude would:
   your and the project's skills and commands, enabled plugins' (including skills a plugin's manifest lists in subfolders),
   skills synced from claude.ai (`anthropic-skills:`), and Claude's bundled ones (`simplify`, `loop`, …). `/` shows skills

@@ -73,6 +73,7 @@ export default class KodrChat extends View {
     this.view = null;
     this.error = null;
     this.open = new Set();
+    this.shut = new Set(); // turns still working that the person folded (a working turn is open, as in the terminal)
     this.ticks = 0;
     this.images = []; // pasted images now in Claude's input: { path } for the preview
     this.menu = null; // { kind: "/" | "$" | "@", start, end, items, index }
@@ -161,8 +162,10 @@ export default class KodrChat extends View {
     });
   }
 
+  // herdr's word for the agent, except that a spinner on Claude's screen means it works: herdr's status can lag behind.
   status() {
-    return agents().find((a) => a.address === this.target)?.status ?? "idle";
+    const s = agents().find((a) => a.address === this.target)?.status ?? "idle";
+    return s !== "blocked" && this.view?.live ? "working" : s;
   }
 
   // A chat opened by the pane switch shows its own agent; otherwise it follows focus.
@@ -440,8 +443,14 @@ export default class KodrChat extends View {
     this.adopting = true;
     try {
       const read = async () => draftOf((await hc(["read", t]).catch(() => null))?.stdout ?? "");
-      const d = await read();
+      let d = await read();
       if (!d.text) return false;
+      // A message hc send is delivering (this chat's, another agent's) sits in the box for a moment before its Enter:
+      // only text that stays put is a draft.
+      await cx.sleep(2000);
+      const again = await read();
+      if (again.text !== d.text) return false;
+      d = again;
       await hc(["keys", t, ...clearKeys(d.lines)]);
       if ((await read()).text) return false;
       const v = this.input.value().trim(), next = v ? `${d.text}\n${v}` : d.text;
@@ -589,9 +598,10 @@ export default class KodrChat extends View {
     cx.spawn(async () => { await hc(["interrupt", t]); });
   }
 
-  toggle(key, cx) {
-    if (this.open.has(key)) this.open.delete(key);
-    else this.open.add(key);
+  toggle(key, cx, live = false) {
+    const set = live ? this.shut : this.open;
+    if (set.has(key)) set.delete(key);
+    else set.add(key);
     cx.notify();
   }
 
@@ -893,10 +903,11 @@ export default class KodrChat extends View {
 
   // What the terminal shows right now while Claude works: its spinner line ("Architecting… (1m 1s · ↓ 5k tokens)")
   // and the block it is on, from the feed's read of the screen. Falls back to the turn's latest step.
-  liveBlock(t, last) {
+  // open: the steps are drawn above it, so only the spinner line.
+  liveBlock(t, last, open = false) {
     const live = this.view?.live, mono = codeFont();
     const [verb, object] = last?.kind === "tool" ? this.label(last) : [null, null];
-    const now = live?.now || (last?.kind === "tool" ? `${verb} ${object ?? ""}` : last?.text?.replace(/\s+/g, " ") ?? "");
+    const now = open ? "" : live?.now || (last?.kind === "tool" ? `${verb} ${object ?? ""}` : last?.text?.replace(/\s+/g, " ") ?? "");
     return v_flex().id("live").ml(4).mt(2).mb(4).pl(12).gap(3).border_l(2).border_color(t.working)
       .child(h_flex().gap(8).items_center()
         .child(div().w(7).h(13).flex_none().bg(t.working).loop("opacity", { from: 0.15, to: 1, period: 1060 }))
@@ -964,17 +975,19 @@ export default class KodrChat extends View {
   }
 
   // One turn the way the terminal folds it: "Worked for 1m 32s · 6 tool calls ›", the answer, its files.
-  // While Claude works: the same line, open on the live block; a permission or question card never hides in the fold.
+  // While Claude works the turn is open, step by step as the terminal shows it, down to the live block; it folds when
+  // it ends. A permission or question card never hides in the fold.
   turnView(item, t, live) {
-    const key = `wk${item.at}`, open = this.open.has(key) || item.work.some((r) => r._i === this.curRow());
-    // Folded while it works too: what Claude last said about what it's doing, then the live block.
+    const key = `wk${item.at}`;
+    const open = (live ? !this.shut.has(key) : this.open.has(key)) || item.work.some((r) => r._i === this.curRow());
+    // Folded by hand while it works: what Claude last said about what it's doing, then the live block.
     const said = live && !open ? item.work.filter((r) => r.kind === "text").at(-1) : null;
     const started = this.rowsCache?.[item.at - 1]?.kind === "user" ? Date.parse(this.rowsCache[item.at - 1].at ?? "") : NaN;
     const ms = live ? (Number.isFinite(started) ? Date.now() - started : null) : item.end?.ms;
     const busy = item.work.length > 0 || live;
     const inFold = new Set(item.work.map((r) => r._i)), hidden = this.findList.filter((h) => inFold.has(h.i)).length;
     const header = h_flex().id(key).h(32).gap(6).items_center().rounded(4).cursor_pointer().text_size(ts(13.5)).text_color(t.dim)
-      .hover((s) => s.text_color(t.muted)).on_click((_e, cx) => this.toggle(key, cx))
+      .hover((s) => s.text_color(t.muted)).on_click((_e, cx) => this.toggle(key, cx, live))
       // Folded over find hits: tinted, so a hit hidden inside still shows where it is.
       .child(div().child(summary(item, ms, live)))
       .when(!open && hidden > 0, (el) => el.child(div().px(6).rounded(4).bg(MARK.hit).text_color(t.foreground).child(`${hidden} match${hidden === 1 ? "" : "es"}`)))
@@ -989,7 +1002,7 @@ export default class KodrChat extends View {
       .when(!open && item.asks.length > 0, (el) => el.child(v_flex().children(item.asks.map((r) => this.tool(r, t)))))
       .when(Boolean(said), (el) => el.child(div().pt(2).pb(4).text_color(t.muted).child(this.reply(said, said._i, t))))
       .when(Boolean(pics), (el) => el.child(pics))
-      .when(live, (el) => el.child(this.liveBlock(t, item.work.at(-1))))
+      .when(live, (el) => el.child(this.liveBlock(t, item.work.at(-1), open)))
       .when(Boolean(answer), (el) => el.child(div().pt(10).opacity(answer._i >= this.newFrom ? this.fade() : 1).child(this.reply(answer, answer._i, t))))
       .when(!live && carded, (el) => el.child(this.filesCard(item, t)))
       .when(Boolean(item.end), (el) => el.child(this.end(item.end, item.end._i, t, answer, carded, busy && ms != null, this.hover === key)));
