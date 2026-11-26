@@ -14,7 +14,8 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   never ended and runs nowhere else, and that herdr started after that Claude last wrote (a Claude killed in a shell you started stays down), once per terminal and session, and says how many it resumed (`feed/kodr-resume.mjs`).
 - Text typed in the terminal and not sent moves into the chat's box when you're in the chat (or when you send from
   it), and leaves the terminal (Ctrl+Y there brings it back). Left there, it would hold the chat's message for up to a
-  minute and then land in front of it (`mod/kodr-chat/draft.js`).
+  minute and then land in front of it (`mod/kodr-chat/draft.js`). A draft holding a pasted image or long paste
+  (`[Image #1]`) stays in the terminal, since its text alone loses the attachment; the chat's message goes after it.
 - While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
   **Queue | Steer** switch says; Ctrl+Enter does the other.
 - The chat reads like the terminal folds it: your message as a bubble on the right, one "Worked for 1m 32s · 6 tool
