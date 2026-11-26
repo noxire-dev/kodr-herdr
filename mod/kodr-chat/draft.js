@@ -17,6 +17,9 @@ export function draftOf(screen) {
   });
   text = text.replace(/[\s ]+$/, "");
   if (!text || /^Try "[^"]*"$/.test(text)) return none; // empty, or Claude's placeholder in a fresh session
+  // A pasted image or long paste ([Image #1], [Pasted text #1 +40 lines]) is held by the terminal; its text alone loses
+  // it. The chat's own image paste lands here too. Such a draft stays, and the chat's message goes after it.
+  if (/\[(Image|Pasted text) #\d+/.test(text)) return none;
   return { text, lines: box.length };
 }
 

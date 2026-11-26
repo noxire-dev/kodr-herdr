@@ -67,6 +67,8 @@ assert.deepEqual(draftOf(box("❯ hello draft")), { text: "hello draft", lines: 
 assert.deepEqual(draftOf(box("❯ first", "  second", "  " + "w".repeat(27), "  rest")), { text: "first\nsecond\n" + "w".repeat(27) + " rest", lines: 4 });
 assert.deepEqual(draftOf("❯ no box here"), { text: "", lines: 0 });
 assert.deepEqual(draftOf(box(" Do you want to proceed?", " ❯ 1. Yes")), { text: "", lines: 0 }); // a dialog, not the input
+assert.deepEqual(draftOf(box("❯ [Image #1] ")), { text: "", lines: 0 }); // the chat's own image paste: the terminal keeps it
+assert.deepEqual(draftOf(box("❯ look [Pasted text #2 +40 lines]")), { text: "", lines: 0 });
 assert.deepEqual(clearKeys(1), ["ctrl+e", "ctrl+u"]);
 assert.deepEqual(clearKeys(3), ["ctrl+e", "ctrl+u", "backspace", "ctrl+u", "backspace", "ctrl+u"]);
 console.log("draft: ok");
