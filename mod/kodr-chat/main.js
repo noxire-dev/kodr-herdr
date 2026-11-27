@@ -8,7 +8,7 @@ import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, a
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 import { yapRow, yapStrip } from "./yap.js";
 import { crewRow } from "./crew.js";
-import { splitBlocks, fenced } from "./blocks.js";
+import { splitBlocks, fenced, keepLines, escapeTags } from "./blocks.js";
 import { turns, summary } from "./turns.js";
 import { hits as findHits, findRe, markMarkdown, countMarks, MARK } from "./find.js";
 import { ts, zoom, chatFont, codeFont, SIZES, FONTS } from "./size.js";
@@ -144,10 +144,12 @@ export default class KodrChat extends View {
         // kodr-chat.find:<terminal>:<query>, find-next:<terminal>, find-prev:<terminal>, find-close:<terminal>.
         // The composer from a script, for screenshots of its menus: kodr-chat.compose:<terminal>:<text>, menu-down:<terminal>.
         // Pasting the clipboard's image and its × too: kodr-chat.paste-image:<terminal>, drop-image:<terminal>:<n from 0>.
-        else if (/^(compose|menu-down|paste-image|drop-image):/.test(c)) {
+        // Enter and Ctrl+Enter on what the box holds: send:<terminal>, send-flip:<terminal>.
+        else if (/^(compose|menu-down|paste-image|drop-image|send|send-flip):/.test(c)) {
           const [verb, term, ...text] = c.split(":");
           if (term !== this.target) continue;
           if (verb === "menu-down") this.menuMove(1, cx);
+          else if (verb === "send" || verb === "send-flip") this.send(cx, verb === "send-flip");
           else if (verb === "paste-image") this.pasteImage(cx);
           else if (verb === "drop-image") this.dropImage(Number(text[0]), cx);
           else { const v = text.join(":"); this.input.set_value(v); this.input.set_selected_range({ start: v.length, end: v.length }); this.prevValue = v; this.complete(cx); }
@@ -222,8 +224,11 @@ export default class KodrChat extends View {
           const draft = shared("kodr.fork.draft");
           if (draft?.session === next.session) { setShared("kodr.fork.draft", null); if (!this.input.value().trim()) this.input.set_value(draft.text); }
           this.error = null;
-          const said = new Set(next.rows.filter((r) => r.kind === "user").map((r) => r.text.trim()));
-          this.pending = this.pending.filter((p) => !said.has(p.text) && Date.now() - p.at < 120_000);
+          // Sent from here and now in the transcript: compared without spacing (a paste's tabs and line breaks can differ).
+          const flat = (x) => x.replace(/\s+/g, " ").trim();
+          const said = new Set(next.rows.filter((r) => r.kind === "user").map((r) => flat(r.text)));
+          // A slash command that only opens a panel (/cost) never reaches the transcript: its "Sending…" goes sooner.
+          this.pending = this.pending.filter((p) => !said.has(flat(p.text)) && Date.now() - p.at < (p.text.startsWith("/") ? 15_000 : 120_000));
         }
       } catch (e) {
         this.error = String(e?.message ?? e);
@@ -460,7 +465,7 @@ export default class KodrChat extends View {
     try {
       const read = async () => draftOf((await hc(["read", t]).catch(() => null))?.stdout ?? "");
       let d = await read();
-      if (!d.text) return false;
+      if (!d.text || d.text === this.ghost) return false;
       // A message hc send is delivering (this chat's, another agent's) sits in the box for a moment before its Enter:
       // only text that stays put is a draft.
       await cx.sleep(2000);
@@ -468,7 +473,10 @@ export default class KodrChat extends View {
       if (again.text !== d.text) return false;
       d = again;
       await hc(["keys", t, ...clearKeys(d.lines)]);
-      if ((await read()).text) return false;
+      // Still there after the keys: Claude's own suggestion for your next message (grey text a plain read can't tell
+      // from typing). Left alone from now on.
+      const after = (await read()).text;
+      if (after) { if (after === d.text) this.ghost = d.text; return false; }
       const v = this.input.value().trim(), next = v ? `${d.text}\n${v}` : d.text;
       this.prevValue = next;
       this.input.set_value(next);
@@ -753,7 +761,9 @@ export default class KodrChat extends View {
       .rounded(8).border_1().border_color(t.border).bg(t.surface).text_color(t.foreground)
       .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(4).border_1().border_color(t.border)))))
-      .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, this.marked(r.text, i)).selectable()))
+      .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, this.marked(keepLines(escapeTags(r.text)), i)).selectable()))
+      // What a ! command or a slash command printed (the terminal's ⎿ lines).
+      .when(Boolean(r.out), (el) => el.child(TextView.markdown(`uo${i}`, "```\n" + r.out + "\n```").selectable()))
       .when(Boolean(pending), (el) => el.child(div().text_size(ts(12.5)).text_color(t.dim)
         .child(pending.queued ? "Queued. Claude reads it after its current step." : "Sending…"))));
   }
@@ -765,7 +775,7 @@ export default class KodrChat extends View {
     return v_flex().id(`t${i}`).py(6).text_color(t.foreground)
       .children(splitBlocks(r.text).map((b, k) => {
         if (b.kind !== "md") return this.codeBlock(`cb${i}-${k}`, b, t);
-        const md = this.marked(b.text, i, start);
+        const md = this.marked(escapeTags(b.text), i, start);
         if (this.findSet?.has(i)) start += countMarks(b.text, this.findQ);
         return TextView.markdown(`md${i}-${k}`, md).selectable();
       }));
@@ -937,6 +947,9 @@ export default class KodrChat extends View {
     for (let k = 0; k < rows.length; k++) {
       const r = rows[k];
       if (r.kind === "text") out.push(div().id(`n${r._i}`).py(3).text_size(ts(13.5)).text_color(t.muted).child(this.reply(r, r._i, t)));
+      // A background task ended ("Background command … completed"), where the terminal says so.
+      else if (r.kind === "event") out.push(h_flex().id(`n${r._i}`).min_h(26).px(4).gap(8).items_center().text_size(ts(13)).text_color(t.dim)
+        .child(svg(icon("check")).size(13).flex_none()).child(div().flex_1().min_w(0).child(r.text)));
       else if (r.kind === "tool" || r.kind === "thinking") {
         const group = [r];
         while (rows[k + 1]?.kind === "tool" || rows[k + 1]?.kind === "thinking") group.push(rows[++k]);
@@ -1154,6 +1167,12 @@ export default class KodrChat extends View {
       .when(this.modeMenu, (el) => el.child(this.modeMenuView(t)))
       .when(Boolean(this.yap) && !this.menu && !this.modeMenu, (el) => el.child(yapStrip(this, t)))
       .when(Boolean(this.view?.todos?.length) && !this.menu && !this.modeMenu, (el) => el.child(todosPanel(this, this.view.todos, t)))
+      // A panel covers Claude's input in the terminal (/cost, /model, a menu) and waits for keys the chat can't show.
+      .when(Boolean(this.view?.panel) && this.status() !== "blocked", (el) => el.child(h_flex().id("panel-note").mb(6).px(10).py(6).gap(8)
+        .items_center().rounded(8).border_1().border_color(t.border).bg(t.chrome).text_size(ts(13)).text_color(t.muted)
+        .child(div().flex_1().child("The terminal has a panel open that the chat can't show."))
+        .child(button("panel-esc", "Close it", t, "ghost", () => { hc(["keys", this.target, "esc"]); this.dirty = true; }))
+        .child(button("panel-term", "Show terminal", t, "ghost", () => run("kodr-pane.toggle")))))
       .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(8).border_1().border_color(t.border).bg(t.chrome)
         .text_size(ts(13)).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))

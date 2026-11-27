@@ -74,3 +74,18 @@ assert.deepEqual(clearKeys(3), ["ctrl+e", "ctrl+u", "backspace", "ctrl+u", "back
 assert.deepEqual(dropImageKeys(3, 1), ["ctrl+e", "left", "left", "backspace", "backspace"]); // the middle of three
 assert.deepEqual(dropImageKeys(2, 1), ["ctrl+e", "backspace", "backspace"]); // the last
 console.log("draft: ok");
+
+// Your message keeps its line breaks (hard breaks), never inside a code block.
+import { keepLines } from "./blocks.js";
+assert.equal(keepLines("idea:\n•\tone\n•\ttwo\n\nend"), "idea:  \n•\tone  \n•\ttwo\n\nend");
+assert.equal(keepLines("```\na\nb\n```\nx"), "```\na\nb\n```\nx");
+console.log("keepLines: ok");
+import { escapeTags } from "./blocks.js";
+assert.equal(escapeTags("<div> tags and `<span>` a < b"), "&lt;div> tags and `<span>` a < b");
+assert.equal(escapeTags("```\n<p>\n```\n</p>"), "```\n<p>\n```\n&lt;/p>");
+console.log("escapeTags: ok");
+import { inputShown } from "./draft.js";
+assert.equal(inputShown(box("❯ ")), true);
+assert.equal(inputShown(box('❯ Try "x"')), true);
+assert.equal(inputShown(["  Usage", "  62%  Start fresh", "  ←/→ to switch · Esc to close"].join("\n")), false);
+console.log("inputShown: ok");

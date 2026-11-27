@@ -51,4 +51,12 @@ const hooked = turns([u("clean the backlog"), tool("a"), say("Done. The backlog 
 assert.deepEqual(hooked.map((x) => x.kind), ["user", "turn", "aside", "turn"]);
 assert.deepEqual([hooked[1].answer.text, hooked[2].row.kind, hooked[3].answer.text], ["Done. The backlog is empty.", "stop", "Leaving the contrast findings."]);
 
+// A background task's end mid-turn is a step in it (where the terminal shows it), not a note after the turn; while idle,
+// it stands alone before the turn it wakes.
+const ev = { kind: "event", text: "Background command done" };
+const bg = turns([u("go"), tool("a"), ev, say("Finished."), end(5)]);
+assert.deepEqual(bg.map((x) => x.kind), ["user", "turn"]);
+assert.deepEqual([bg[1].work.map((r) => r.kind), bg[1].answer.text], [["tool", "event"], "Finished."]);
+assert.deepEqual(turns([u("go"), say("ok"), end(1), ev, say("It finished."), end(2)]).map((x) => x.kind), ["user", "turn", "aside", "turn"]);
+
 console.log("turns: ok");

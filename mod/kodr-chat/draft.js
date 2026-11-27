@@ -29,3 +29,11 @@ export const clearKeys = (lines) => ["ctrl+e", "ctrl+u", ...Array.from({ length:
 // Keys that take the i-th of n pasted images out of Claude's input, which holds just them as "[Image #a] [Image #b] ":
 // from the end, past each later one and its space (a placeholder moves and deletes as one), then it and its space.
 export const dropImageKeys = (n, i) => ["ctrl+e", ...Array(Math.max(0, 2 * (n - 1 - i))).fill("left"), "backspace", "backspace"];
+
+// Claude's input box is on screen ("❯" between two rules). Without it a panel covers it (/cost, /model, a menu) and
+// waits for keys the chat can't show.
+export function inputShown(screen) {
+  const lines = screen.replace(/\r/g, "").split("\n");
+  const rules = lines.map((l, i) => (/^─{10,}/.test(l.trim()) ? i : -1)).filter((i) => i >= 0);
+  return rules.length >= 2 && /^❯/.test(lines[rules.at(-2) + 1] ?? "");
+}

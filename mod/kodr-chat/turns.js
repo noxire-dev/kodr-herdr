@@ -15,6 +15,8 @@ export function turns(rows, live = false) {
     // A steer: your message lands before the note that the step it stopped was interrupted; the note belongs to the turn.
     if (r.kind === "note" && /^Interrupted/.test(r.text ?? "") && out.at(-1)?.kind === "user" && out.at(-2)?.kind === "turn" && !out.at(-2).end) { out.splice(out.length - 1, 0, { kind: "aside", row: r, i }); return; }
     if (r.kind === "yap" || r.kind === "note" || r.kind === "crew") { out.push({ kind: "aside", row: r, i }); return; }
+    // A background task ended: a step of the turn under way, or on its own before the turn it wakes Claude for.
+    if (r.kind === "event") { if (turn) turn.work.push({ ...r, _i: i }); else out.push({ kind: "aside", row: r, i }); return; }
     // Claude stopped and a Stop hook sent it on: the turn so far ends there (its last text is an answer), the rest is another.
     if (r.kind === "stop") { out.push({ kind: "aside", row: r, i }); turn = null; return; }
     const t = turn ?? open(i);

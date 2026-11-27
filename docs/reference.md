@@ -26,6 +26,13 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   herdr's status lags. Permission and question cards never hide in the fold. When Claude stops and a Stop hook
   sends it back to work, what it said is an answer of its own, then a "A stop hook sent Claude back to work" line,
   then the rest as its own turn.
+- Your messages show as the terminal shows them, wherever you sent them from: a paste without Claude Code's
+  `<pasted_content>` wrapper and with its line breaks, a message queued while Claude worked where Claude read it,
+  `<tags>` as typed, a `!` command or slash command with what it printed under it. A background task's end
+  ("Background command … completed") is a step in the turn. "Sending…" goes once the message is in the transcript
+  (spacing aside). When a panel covers Claude's input in the terminal (`/cost`, `/model`, a menu), the chat says so,
+  with Close it (Esc) and Show terminal. `kodr-chat.send:<terminal>` and `send-flip:<terminal>` press Enter and
+  Ctrl+Enter on the box from a script.
 - The chat: `/` commands, `$` skills, `@` files, paste an image (its × takes it out of the
   chat and Claude's input; `kodr-chat.paste-image:<terminal>`, `drop-image:<terminal>:<n>` from a script), drop a file. The menus list everything Claude would:
   your and the project's skills and commands, enabled plugins' (including skills a plugin's manifest lists in subfolders),

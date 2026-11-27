@@ -9,10 +9,17 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { terminalDir, readJson, writeJson, tailLines, transcriptOf, claudeProcess } from "../lib/store.mjs";
 import { goalOf, attach } from "./kodr-crew.mjs";
-import { draftOf } from "../mod/kodr-chat/draft.js";
+import { draftOf, inputShown } from "../mod/kodr-chat/draft.js";
 
 const TAIL = 32 * 1024 * 1024, MAX_ROWS = 400, MAX_TEXT = 20_000, MAX_OUT = 2_000, MAX_DIFF = 80;
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + "\n…" : s);
+// Claude Code's own messages in the person's place (a command's output, a background task's end, hook context).
+const MACHINE = /^<(command-|local-command-|task-notification|system-reminder|bash-|artifact-content|agent-message|user-memory|user-prompt-submit-hook)/;
+// What the person wrote, as the terminal shows it: a paste's <pasted_content> wrapper dropped. null for Claude Code's own.
+export function personText(s) {
+  const t = String(s).replace(/<\/?pasted_content\b[^>]*>/g, "").trim();
+  return MACHINE.test(t) ? null : t;
+}
 const NOTE_TTL = 6 * 3600_000;
 
 // Claude hands the hook a tool's input with its keys in another order: compare them sorted.
@@ -176,6 +183,27 @@ export function feed(t) {
     rows.push({ kind: "end", ms, ...(pendingTurn ? { checkpoint: pendingTurn.sha, stat: pendingTurn.stat, checks: pendingTurn.checks, results: pendingTurn.results } : {}) });
     pendingTurn = null;
   };
+  // A message in the person's place, as the terminal shows it: theirs, a slash command, a ! command, or a note.
+  const said = (c, l) => {
+    const cmd = /<command-name>([^<]*)<\/command-name>/.exec(c), args = /<command-args>([^<]*)<\/command-args>/.exec(c)?.[1]?.trim();
+    const woke = /^yap: a message from (.+)$/.exec(c.trim());
+    const task = /<task-notification>[\s\S]*?<summary>([\s\S]*?)<\/summary>/.exec(c), bash = /^\s*<bash-input>([\s\S]*?)<\/bash-input>/.exec(c);
+    if (woke) rows.push({ kind: "note", text: `Woken by ${woke[1].replace(/^session /, "")}` });
+    else if (cmd) rows.push({ kind: "user", text: args ? `${cmd[1]} ${args}` : cmd[1], at: l.timestamp });
+    else if (task) rows.push({ kind: "event", text: clip(task[1].trim(), 300) }); // a background task ended: a step in the turn
+    else if (bash) rows.push({ kind: "user", text: `! ${bash[1].trim()}`, at: l.timestamp, uuid: l.uuid });
+    // What a ! command or a slash command printed: under the message that ran it, as the terminal shows it (⎿ …).
+    else if (/^\s*<(bash-stdout|local-command-stdout)>/.test(c)) {
+      const out = c.replace(/<\/?(bash-stdout|bash-stderr|local-command-stdout|local-command-stderr)>/g, "\n").replace(/\x1b\[[0-9;]*m/g, "").replace(/\n\s*\n/g, "\n").trim();
+      const by = rows.findLast((r) => r.kind === "user");
+      if (by && out) by.out = clip(out, MAX_OUT);
+    }
+    else if (c.trim().startsWith("[Request interrupted")) rows.push({ kind: "note", text: "Interrupted" });
+    else {
+      const t = personText(c);
+      if (t) rows.push({ kind: "user", text: clip(t, MAX_TEXT), at: l.timestamp, uuid: l.uuid });
+    }
+  };
   for (const raw of tailLines(s.transcript, TAIL)) {
     // Screenshots a tool read come back as megabytes of base64: each image is kept as a file and its base64
     // dropped before parsing (images the person pasted are in user lines and keep theirs).
@@ -189,6 +217,11 @@ export function feed(t) {
       for (const c of [].concat(l.attachment.content ?? [])) for (const m of yapMessages(String(c))) rows.push(m);
       continue;
     }
+    // A message that waited while Claude worked (typed in the terminal, or the chat's Queue) reaches it this way.
+    if (l.type === "attachment" && l.attachment?.type === "queued_command") {
+      if (!l.attachment.isMeta && typeof l.attachment.prompt === "string") said(l.attachment.prompt, l);
+      continue;
+    }
     // Claude stopped and a Stop hook handed it more to read, so it went on: what it said before is an answer the
     // terminal shows, and the work after it is a turn of its own (turns.js splits at this row).
     if (l.type === "system" && l.subtype === "stop_hook_summary" && l.hookAdditionalContext?.length) {
@@ -199,14 +232,8 @@ export function feed(t) {
     if (l.type === "user" && l.isCompactSummary) { rows.push({ kind: "note", text: "Context compacted: earlier turns were summarized for Claude" }); continue; }
     if (l.type === "user" && !l.isMeta) {
       const c = l.message?.content;
-      if (typeof c === "string") {
-        const cmd = /<command-name>([^<]*)<\/command-name>/.exec(c);
-        const woke = /^yap: a message from (.+)$/.exec(c.trim());
-        if (woke) rows.push({ kind: "note", text: `Woken by ${woke[1].replace(/^session /, "")}` });
-        else if (cmd) rows.push({ kind: "user", text: cmd[1], at: l.timestamp });
-        else if (c.trim().startsWith("[Request interrupted")) rows.push({ kind: "note", text: "Interrupted" });
-        else if (!c.startsWith("<")) rows.push({ kind: "user", text: clip(c, MAX_TEXT), at: l.timestamp, uuid: l.uuid });
-      } else if (Array.isArray(c)) {
+      if (typeof c === "string") said(c, l);
+      else if (Array.isArray(c)) {
         const images = [];
         let text = null;
         for (const b of c) {
@@ -228,7 +255,7 @@ export function feed(t) {
           } else if (b.type === "image") {
             const f = imageFile(b.source);
             if (f) images.push(f);
-          } else if (b.type === "text" && !b.text.startsWith("<")) text = (text ? text + "\n" : "") + b.text;
+          } else if (b.type === "text" && personText(b.text) !== null) text = (text ? text + "\n" : "") + personText(b.text);
         }
         // Claude's own marker when a turn is stopped: a note, not something the person said.
         if (text !== null && text.trim().startsWith("[Request interrupted")) { rows.push({ kind: "note", text: "Interrupted" }); continue; }
@@ -297,11 +324,11 @@ export function feed(t) {
 
   if (tasks.size) todos = [...tasks.values()].filter((x) => x.status !== "deleted");
   const latest = turns.at(-1) ?? null;
-  const { mode, live, draft } = screen(t);
+  const { mode, live, draft, panel } = screen(t);
   // The crew's report on a goal whose card is in this chat is already on that card: one copy.
   const carded = new Set(rows.filter((r) => r.kind === "crew").map((r) => r.goal));
   const shown = rows.filter((r) => !((r.type === "goal" || r.type === "stuck") && carded.has(r.goal)));
-  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, draft, reviewed, latest, todos, rows: shown.slice(-MAX_ROWS) };
+  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, draft, panel, reviewed, latest, todos, rows: shown.slice(-MAX_ROWS) };
 }
 
 // The permission mode Claude's status line shows right now (Shift+Tab cycles it); null while a
@@ -326,8 +353,8 @@ function screen(t) {
   const hc = readJson(path.join(os.homedir(), ".kodr-herdr", "config.json"), {}).hc ?? process.env.KODR_HC ?? "hc";
   try {
     const text = execFileSync(hc, ["read", t], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    return { ...readScreen(text), draft: Boolean(draftOf(text).text) }; // unsent text in the terminal: the chat takes it
-  } catch { return { mode: null, live: null, draft: false }; }
+    return { ...readScreen(text), draft: Boolean(draftOf(text).text), panel: !inputShown(text) }; // unsent text in the terminal: the chat takes it
+  } catch { return { mode: null, live: null, draft: false, panel: false }; }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -393,6 +420,28 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const w = feed(t);
     fs.rmSync(d, { recursive: true, force: true });
     assert.deepEqual(w.rows.map((r) => [r.kind, r.text ?? r.state]), [["user", "before the screenshot"], ["tool", "ok"], ["text", "after"]]);
+    // What the person sent, as the terminal shows it: a paste without its wrapper, a message queued while Claude worked,
+    // a "<" they typed, a ! command; Claude Code's own messages as a note (a background task's end) or not at all.
+    const sent = [
+      { type: "user", uuid: "p1", message: { content: "\n\n<pasted_content id=\"e89c\">\nThanks Sina\n\n•\tread each invoice\n</pasted_content id=\"e89c\">\n" } },
+      { type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: "and also this" } },
+      { type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", isMeta: true, prompt: "<agent-message from=\"a\">x</agent-message>" } },
+      { type: "user", uuid: "p2", message: { content: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"Wait\" completed (exit code 0)</summary>\n</task-notification>" } },
+      { type: "attachment", attachment: { type: "queued_command", commandMode: "task-notification", prompt: "<task-notification>\n<summary>Agent \"Review\" finished</summary>\n</task-notification>" } },
+      { type: "user", uuid: "p3", message: { content: "<div> is wrong here" } },
+      { type: "user", uuid: "p4", message: { content: "<bash-input>git status</bash-input>" } },
+      { type: "user", uuid: "p5", message: { content: "<local-command-stdout>Set model to Haiku</local-command-stdout>" } },
+      { type: "user", uuid: "p6", message: { content: "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>src/a.js</command-args>" } },
+    ];
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "t.jsonl"), sent.map((x) => JSON.stringify(x)).join("\n"));
+    fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
+    const heard = feed(t);
+    fs.rmSync(d, { recursive: true, force: true });
+    assert.deepEqual(heard.rows.map((r) => [r.kind, r.text]), [["user", "Thanks Sina\n\n•\tread each invoice"], ["user", "and also this"],
+      ["event", "Background command \"Wait\" completed (exit code 0)"], ["event", "Agent \"Review\" finished"], ["user", "<div> is wrong here"],
+      ["user", "! git status"], ["user", "/review src/a.js"]]);
+    assert.equal(heard.rows.find((r) => r.text === "! git status").out, "Set model to Haiku"); // a command's output, under it
     // A tool's picture (a Read of a PNG, a browser screenshot) is kept in herdr's folder and shown: small ones
     // parsed as they are, megabyte ones through blankData; a long non-image "data" is still just dropped.
     const app = path.join(os.tmpdir(), `kodr-app-${process.pid}`), was = process.env.HERDR_APP_HOME;

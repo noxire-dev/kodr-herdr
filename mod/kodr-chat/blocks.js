@@ -28,3 +28,26 @@ export function splitBlocks(md) {
 // The block again as markdown for TextView (selection). Without its language: TextView draws that
 // in the corner the Copy button sits in, so the view shows it beside the button instead.
 export const fenced = (b) => `${b.fence}\n${b.code}\n${b.fence}`;
+
+// Your message as you typed it: each line break kept (markdown would join single lines into one paragraph), except
+// inside code fences.
+export function keepLines(md) {
+  let fence = null;
+  return md.split("\n").map((l, i, all) => {
+    const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
+    if (f && (!fence || f.startsWith(fence))) { fence = fence ? null : f; return l; }
+    return fence || !l.trim() || !all[i + 1]?.trim() ? l : l + "  ";
+  }).join("\n");
+}
+
+// "<div>" in prose shows as typed, as in the terminal: markdown would take it for HTML and drop it. Code spans and
+// fences keep theirs (they show it already).
+export function escapeTags(md) {
+  let fence = null;
+  return md.split("\n").map((l) => {
+    const f = /^\s*(`{3,}|~{3,})/.exec(l)?.[1];
+    if (f && (!fence || f.startsWith(fence))) { fence = fence ? null : f; return l; }
+    if (fence) return l;
+    return l.split(/(`+[^`]*`+)/).map((s, k) => (k % 2 ? s : s.replace(/<(?=[A-Za-z/!?])/g, "&lt;"))).join("");
+  }).join("\n");
+}
