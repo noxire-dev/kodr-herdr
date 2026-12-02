@@ -42,6 +42,16 @@ const BUNDLED = [
   ["update-config", "Configure Claude Code through settings.json"],
   ["keybindings-help", "Customize keyboard shortcuts"],
   ["fewer-permission-prompts", "Allowlist the read-only commands you keep approving"],
+  ["ship", "Commit, push, open a PR, review it and watch it until merged"],
+  ["steward", "Watch this branch's open PR: CI, conflicts and review comments"],
+  ["dataviz", "Make charts and dashboards that read as one system"],
+  ["plugin-authoring", "Make a mod: a theme, panel, status line or hook"],
+  ["claude-in-chrome", "Drive your Chrome browser"],
+  ["claude-approvals", "Set up a Claude Approvals policy file"],
+  ["workflow-authoring", "Reference for writing a Workflow script"],
+  ["artifact-design", "Design guidance for Artifacts"],
+  ["artifact-diagramming", "Diagrams for Artifacts"],
+  ["artifact-capabilities", "Runtime capabilities an Artifact page can use"],
 ];
 
 // A field ("description", "name") of a markdown file's front matter.
@@ -68,6 +78,9 @@ function skillsIn(dir, prefix, out, top = true) {
   try { ds = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
   for (const d of ds) if (d.isDirectory() || d.isSymbolicLink()) skillsIn(path.join(dir, d.name), prefix, out, false);
 }
+
+// Folders in dir, without dot-folders.
+const dirs = (dir) => { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name); } catch { return []; } };
 
 function commandsIn(p, prefix, out) {
   let files = [];
@@ -110,6 +123,13 @@ export function complete(t) {
     const manifest = readJson(path.join(p, ".claude-plugin", "plugin.json"), {}) ?? {};
     scan(p, `${manifest.name || id.split("@")[0]}:`, commands, manifest);
   }
+  // Plugins synced from claude.ai: ~/.claude/plugins/synced/<account>/<id>/, named by their plugin.json (unslop:unslop).
+  const synced = path.join(claude, "plugins", "synced");
+  for (const a of dirs(synced)) for (const id of dirs(path.join(synced, a))) {
+    const p = path.join(synced, a, id);
+    const manifest = readJson(path.join(p, ".claude-plugin", "plugin.json"), null) ?? readJson(path.join(p, "plugin.json"), {}) ?? {};
+    scan(p, `${manifest.name || id}:`, commands, manifest);
+  }
   commands.push(...bundled);
   const seen = new Set();
   const unique = commands.filter((c) => !seen.has(c.name) && seen.add(c.name));
@@ -139,6 +159,10 @@ if (process.argv[2] === "--self-check") {
     "on@m": [{ installPath: path.join(home, "p", "on") }], "off@m": [{ installPath: path.join(home, "p", "off") }] } }));
   put(".claude/settings.json", JSON.stringify({ enabledPlugins: { "off@m": false } }));
   put(".claude/skills/synced/acct/pdf/SKILL.md", "---\ndescription: PDFs\n---\n");
+  // A plugin synced from claude.ai, beside its account's dot-files.
+  put(".claude/plugins/synced/acct/abc-123/.claude-plugin/plugin.json", JSON.stringify({ name: "unslop" }));
+  put(".claude/plugins/synced/acct/abc-123/skills/unslop/SKILL.md", "---\nname: unslop\ndescription: Less slop\n---\n");
+  put(".claude/plugins/synced/acct/.last-complete-round", "");
   const out = execFileSync(process.execPath, [fileURLToPath(import.meta.url), "none"], { env: { ...process.env, USERPROFILE: home, HOME: home }, encoding: "utf8" });
   const by = Object.fromEntries(JSON.parse(out).commands.map((c) => [c.name, c]));
   assert.equal(by["pon:deep"]?.desc, "Folded over two lines.");
@@ -147,6 +171,7 @@ if (process.argv[2] === "--self-check") {
   assert.ok(!by["pon:_notes"] && !Object.keys(by).some((n) => n.includes("hidden")));
   assert.equal(by["anthropic-skills:pdf"]?.desc, "PDFs");
   assert.equal(by.simplify?.kind, "skill");
+  assert.equal(by["unslop:unslop"]?.desc, "Less slop");
   fs.rmSync(home, { recursive: true, force: true });
   console.log("kodr-complete: ok");
 } else process.stdout.write(JSON.stringify(complete(process.argv[2]) ?? { commands: [], files: [] }));

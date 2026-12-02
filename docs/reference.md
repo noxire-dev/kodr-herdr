@@ -36,7 +36,7 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 - The chat: `/` commands, `$` skills, `@` files, paste an image (its × takes it out of the
   chat and Claude's input; `kodr-chat.paste-image:<terminal>`, `drop-image:<terminal>:<n>` from a script), drop a file. The menus list everything Claude would:
   your and the project's skills and commands, enabled plugins' (including skills a plugin's manifest lists in subfolders),
-  skills synced from claude.ai (`anthropic-skills:`), and Claude's bundled ones (`simplify`, `loop`, …). `/` shows skills
+  skills synced from claude.ai (`anthropic-skills:`), plugins added on claude.ai (`unslop:unslop`), and Claude's bundled ones (`simplify`, `loop`, …). `/` shows skills
   too; `$` only skills. Typing filters by name, then by description; the list scrolls; ↑ ↓ move, Enter or Tab picks,
   Esc closes. From a script: `kodr-chat.compose:<terminal>:<text>` and `kodr-chat.menu-down:<terminal>`. Claude's questions,
   plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
