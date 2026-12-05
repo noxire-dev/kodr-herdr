@@ -120,7 +120,9 @@ fs.cpSync(path.join(root, "herdr", "layout-kodr.json"), path.join(app, "layouts"
 const programsFile = path.join(app, "programs.json");
 let programs = {};
 try { programs = JSON.parse(fs.readFileSync(programsFile, "utf8")); } catch {}
-programs.programs = { ...(programs.programs ?? {}), "claude-kodr": { name: "Claude (Kodr)", icon: "icons/claude.svg", tint: true, color: "#d97757", run: launch } };
+programs.programs = { ...(programs.programs ?? {}), "claude-kodr": { name: "Claude (Kodr)", icon: "icons/claude.svg", tint: true, color: "#d97757", run: launch },
+  // A chat-only session: Claude through the Agent SDK, its chat in a new tab (the launcher terminal closes itself).
+  "claude-kodr-chat": { name: "Claude Chat (Kodr)", icon: "icons/claude.svg", tint: true, color: "#d97757", run: [node, `${root}/feed/kodr-agent.mjs`, "open"] } };
 fs.writeFileSync(programsFile, JSON.stringify(programs, null, 2));
 
 // Kodr's keys, only while the kodr layout shows, and only where the person hasn't bound the key there.

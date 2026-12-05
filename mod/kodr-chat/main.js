@@ -128,6 +128,23 @@ export default class KodrChat extends View {
       this.tick(cx);
     });
     cx.timer.every(1000, (cx) => this.tick(cx));
+    // A chat-only session streams its reply into live.json: read just that, four times a second, while it works.
+    cx.timer.every(250, (cx) => {
+      const sdk = this.view?.sdk, t = this.target;
+      if (!sdk || this.streaming) return;
+      this.streaming = true;
+      cx.spawn(async (cx) => {
+        try {
+          const l = JSON.parse((await readTextFile(`${termDir(t)}/live.json`).catch(() => null)) ?? "null");
+          if (l && this.target === t && this.view?.sdk && (l.partial !== this.view.sdk.partial || l.state !== this.view.sdk.state)) {
+            if (l.state !== this.view.sdk.state) this.dirty = true; // a turn ended or began: the rows change too
+            this.view.sdk = { ...this.view.sdk, state: l.state, partial: l.partial || "" };
+            if (this.follow) this.stick = true;
+            cx.notify();
+          }
+        } catch {} finally { this.streaming = false; }
+      });
+    });
     // Keys (or herdr-app do): "kodr-chat.modes" opens the permission menu; "kodr-chat.mode-plan"
     // (mode-manual, -acceptEdits, -auto, -bypass) switches straight to that mode.
     cx.spawn(async (cx) => {
@@ -169,6 +186,8 @@ export default class KodrChat extends View {
 
   // herdr's word for the agent, except that a spinner on Claude's screen means it works: herdr's status can lag behind.
   status() {
+    const sdk = this.view?.sdk;
+    if (sdk) return sdk.alive && sdk.state === "working" ? "working" : sdk.alive ? "idle" : "done";
     const s = agents().find((a) => a.address === this.target)?.status ?? "idle";
     return s !== "blocked" && this.view?.live ? "working" : s;
   }
@@ -178,6 +197,14 @@ export default class KodrChat extends View {
     if (!this.config) return;
     const t = props()?.terminal ?? focused()?.terminal;
     this.ticks++;
+    // A new chat-only session (kodr-agent.mjs open): its Claude starts from here, once.
+    const st = props()?.start;
+    if (st && !this.started) {
+      this.started = true;
+      cx.spawn(async () => {
+        if (!(await readTextFile(`${termDir(t)}/live.json`).catch(() => null))) await exec(this.config.node, [`${this.config.root}/feed/kodr-agent.mjs`, "start", t, ...st]).catch(() => null);
+      });
+    }
     if (t && t !== this.target) {
       cx.spawn(async (cx) => {
         if (!(await readTextFile(`${termDir(t)}/session.json`).catch(() => null))) return;
@@ -388,6 +415,8 @@ export default class KodrChat extends View {
         const r = await exec("powershell", ["-NoProfile", "-STA", "-Command", ps]).catch(() => null);
         if (r?.stdout.includes("ok")) { shot.path = rel; cx.notify(); }
       }
+      // A chat-only session sends the saved image with the message instead.
+      if (this.sdk()) { shot.landed = true; return; }
       await hc(["keys", t, win ? "alt+v" : "ctrl+v"]);
       shot.landed = true;
     });
@@ -399,6 +428,7 @@ export default class KodrChat extends View {
     if (!t || !shot) return;
     this.images.splice(k, 1);
     cx.notify();
+    if (this.sdk()) return;
     cx.spawn(async (cx) => {
       for (let w = 0; !shot.landed && w < 50; w++) await cx.sleep(200);
       await hc(["keys", t, ...dropImageKeys(n, k)]);
@@ -437,9 +467,19 @@ export default class KodrChat extends View {
     this.input.set_value("");
     this.menu = null;
     if (text) this.pending.push({ text, at: Date.now(), queued: busy && !now });
+    const sent = this.images;
     this.images = [];
     this.jump(cx);
+    const shots = this.sdk() ? sent.filter((s) => s.path).map((s) => `${appHome()}/${s.path}`) : [];
     cx.spawn(async (cx) => {
+      if (this.sdk()) {
+        // A chat-only session: straight to its Claude, no terminal in between.
+        if (now && busy) await this.agent(t, { type: "interrupt" });
+        await this.agent(t, { type: "message", text, images: shots });
+        this.dirty = true;
+        cx.notify();
+        return;
+      }
       await this.adopt(cx);
       if (now && busy) await hc(["interrupt", t]);
       await (text ? hc(["send", t, text]) : hc(["keys", t, "enter"]));
@@ -574,6 +614,17 @@ export default class KodrChat extends View {
     this.modeBusy = id;
     this.modeNote = null;
     cx.notify();
+    if (this.sdk()) {
+      const mode = { manual: "default", acceptEdits: "acceptEdits", plan: "plan", auto: "auto", bypass: "bypassPermissions" }[id];
+      cx.spawn(async (cx) => {
+        await this.agent(t, { type: "mode", mode });
+        for (let w = 0; w < 20 && this.view?.mode !== id; w++) { await cx.sleep(250); this.refresh(cx); }
+        if (this.view?.mode !== id) this.modeNote = `${modeOf(id)?.label ?? id} isn't available in this session.`;
+        this.modeBusy = null;
+        cx.notify();
+      });
+      return;
+    }
     cx.spawn(async (cx) => {
       let now = null;
       for (let i = 0; i < MODES.length + 1 && now !== id; i++) {
@@ -619,7 +670,16 @@ export default class KodrChat extends View {
 
   interrupt(cx) {
     const t = this.target;
-    cx.spawn(async () => { await hc(["interrupt", t]); });
+    cx.spawn(async () => { await (this.sdk() ? this.agent(t, { type: "interrupt" }) : hc(["interrupt", t])); });
+  }
+
+  // A chat-only session (feed/kodr-agent.mjs runs its Claude through the SDK): no terminal to type into.
+  sdk() {
+    return Boolean(this.view?.sdk);
+  }
+
+  agent(t, msg) {
+    return exec(this.config.node, [`${this.config.root}/feed/kodr-agent.mjs`, "send", t, JSON.stringify(msg)]).catch(() => null);
   }
 
   toggle(key, cx, live = false) {
@@ -933,7 +993,14 @@ export default class KodrChat extends View {
   liveBlock(t, last, open = false) {
     const live = this.view?.live, mono = codeFont();
     const [verb, object] = last?.kind === "tool" ? this.label(last) : [null, null];
-    const now = open ? "" : live?.now || (last?.kind === "tool" ? `${verb} ${object ?? ""}` : last?.text?.replace(/\s+/g, " ") ?? "");
+    // A chat-only session streams the reply: drawn as it arrives, above the spinner line.
+    const partial = this.view?.sdk?.partial;
+    const now = partial ? "" : open ? "" : live?.now || (last?.kind === "tool" ? `${verb} ${object ?? ""}` : last?.text?.replace(/\s+/g, " ") ?? "");
+    const block = this.liveLine(t, live, now, mono);
+    return partial ? v_flex().id("live-wrap").child(div().pt(4).child(this.reply({ text: partial }, "partial", t))).child(block) : block;
+  }
+
+  liveLine(t, live, now, mono) {
     return v_flex().id("live").ml(4).mt(2).mb(4).pl(12).gap(3).border_l(2).border_color(t.working)
       .child(h_flex().gap(8).items_center()
         .child(div().w(7).h(13).flex_none().bg(t.working).loop("opacity", { from: 0.15, to: 1, period: 1060 }))

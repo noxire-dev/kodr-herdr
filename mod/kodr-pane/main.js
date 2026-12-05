@@ -33,6 +33,8 @@ function folder(cwd) {
 
 // The live agent terminal a chat pane shows (labelled when the chat opened).
 const agentOf = (chatPane) => terminals().find((x) => x.labels?.[LABEL] === chatPane && x.state === "live") ?? null;
+// A chat-only session's pane (feed/kodr-agent.mjs open names it "kodr:<key>"): its key, or null.
+const sdkKey = (p) => /^kodr:([A-Za-z0-9_-]+)$/.exec(p?.name ?? "")?.[1] ?? null;
 
 export default class KodrPane extends View {
   init(_props, cx) {
@@ -116,6 +118,7 @@ export default class KodrPane extends View {
     const p = this.me();
     if (!p) return;
     const chat = p.mod === CHAT;
+    if (chat && sdkKey(p)) return; // a chat-only session has no terminal to lose
     const t = chat ? agentOf(p.pane)?.address : p.terminal;
     if (chat && !t) return this.stale(p.pane, cx);
     if (!t) return;
@@ -198,6 +201,9 @@ export default class KodrPane extends View {
   toTerminal(chatPane, cx) {
     const agent = agentOf(chatPane);
     const own = agent && panes().find((x) => x.terminal === agent.address);
+    // Closing a chat-only session's pane ends its Claude (the transcript stays: claude --resume picks it up).
+    const key = sdkKey(panes().find((x) => x.pane === chatPane));
+    if (key && this.config) exec(this.config.node, [`${this.config.root}/feed/kodr-agent.mjs`, "send", key, JSON.stringify({ type: "stop" })]).catch(() => {});
     if (!agent || own) {
       run("pane.close", { pane: chatPane });
       if (agent) hc(["label", agent.address, `${LABEL}=`]);
@@ -239,7 +245,7 @@ export default class KodrPane extends View {
     const chat = p.mod === CHAT;
     const agent = chat ? agentOf(p.pane) : null;
     const prog = agent?.program ?? p.program;
-    const name = this.goneNow && !chat ? "shell" : chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : ((prog?.agent || prog?.shell) && prog.name) || titleOf(agent?.title ?? p.title) || prog?.name || "shell";
+    const name = this.goneNow && !chat ? "shell" : chat && sdkKey(p) ? "Claude" : chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : ((prog?.agent || prog?.shell) && prog.name) || titleOf(agent?.title ?? p.title) || prog?.name || "shell";
     const st = this.goneNow ? null : agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
     const cwd = agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
     const pic = this.goneNow && !chat ? null : icon(prog, 14, t.dim);

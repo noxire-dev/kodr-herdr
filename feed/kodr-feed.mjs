@@ -324,11 +324,15 @@ export function feed(t) {
 
   if (tasks.size) todos = [...tasks.values()].filter((x) => x.status !== "deleted");
   const latest = turns.at(-1) ?? null;
-  const { mode, live, draft, panel } = screen(t);
+  // A chat-only session (feed/kodr-agent.mjs) has no screen: its daemon says how it's doing.
+  const agent = readJson(path.join(dir, "live.json"), null);
+  const { mode, live, draft, panel } = agent ? sdkState({ ...agent, state: alive(agent.pid) ? agent.state : "ended" }) : screen(t);
   // The crew's report on a goal whose card is in this chat is already on that card: one copy.
   const carded = new Set(rows.filter((r) => r.kind === "crew").map((r) => r.goal));
   const shown = rows.filter((r) => !((r.type === "goal" || r.type === "stuck") && carded.has(r.goal)));
-  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, draft, panel, reviewed, latest, todos, rows: shown.slice(-MAX_ROWS) };
+  return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, draft, panel, reviewed, latest, todos, rows: shown.slice(-MAX_ROWS),
+    // A chat-only session: the reply as it streams, and whether its Claude is still running.
+    ...(agent ? { sdk: { state: agent.state, partial: agent.partial || "", error: agent.error ?? null, alive: alive(agent.pid) } } : {}) };
 }
 
 // The permission mode Claude's status line shows right now (Shift+Tab cycles it); null while a
@@ -347,6 +351,15 @@ export function readScreen(text) {
   const blockAt = above.slice(0, spinAt).findLastIndex((l) => l.startsWith("●"));
   const now = blockAt === -1 ? "" : above.slice(blockAt, spinAt).join(" ").replace(/^●\s*/, "").replace(/\s+/g, " ").trim();
   return { mode, live: { spin: above[spinAt].replace(/^\S\s+/, "").trim(), now: now.slice(0, 300) } };
+}
+
+const alive = (pid) => { try { return Boolean(pid) && process.kill(pid, 0); } catch (e) { return e.code === "EPERM"; } };
+
+// Kodr's mode names from the SDK's permission modes.
+const SDK_MODES = { default: "manual", acceptEdits: "acceptEdits", plan: "plan", auto: "auto", bypassPermissions: "bypass", dontAsk: "manual" };
+function sdkState(a) {
+  return { mode: SDK_MODES[a.mode] ?? null, live: a.state === "working" ? { spin: "Working…", now: "" } : null,
+    draft: false, panel: false };
 }
 
 function screen(t) {

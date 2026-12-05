@@ -56,6 +56,14 @@ function drain(inbox) {
   return out;
 }
 
+// A message's content: its text, plus pasted images (PNG files the chat saved) as image blocks.
+function content(m) {
+  const imgs = (m.images ?? []).flatMap((f) => {
+    try { return [{ type: "image", source: { type: "base64", media_type: "image/png", data: fs.readFileSync(f).toString("base64") } }]; } catch { return []; }
+  });
+  return imgs.length ? [...imgs, ...(m.text ? [{ type: "text", text: m.text }] : [])] : m.text;
+}
+
 export async function serve(key, cwd, opts = {}, query) {
   const dir = terminalDir(key), inbox = path.join(dir, "inbox");
   fs.mkdirSync(inbox, { recursive: true });
@@ -80,10 +88,10 @@ export async function serve(key, cwd, opts = {}, query) {
   const take = () => {
     for (const m of drain(inbox)) {
       if (m.type === "message" && typeof m.text === "string") {
-        waiting.push({ type: "user", message: { role: "user", content: m.content ?? m.text }, parent_tool_use_id: null, session_id: "" });
+        waiting.push({ type: "user", message: { role: "user", content: content(m) }, parent_tool_use_id: null, session_id: "" });
         set({ state: "working" }, true);
       } else if (m.type === "interrupt") q?.interrupt().catch(() => {});
-      else if (m.type === "mode" && m.mode) q?.setPermissionMode(m.mode).catch(() => {});
+      else if (m.type === "mode" && m.mode) q?.setPermissionMode(m.mode).then(() => set({ mode: m.mode }, true), () => {});
       else if (m.type === "model") q?.setModel(m.model || undefined).catch(() => {});
       else if (m.type === "stop") stopped = true;
     }
@@ -120,7 +128,7 @@ export async function serve(key, cwd, opts = {}, query) {
       if (m.type === "system" && m.subtype === "init") {
         writeJson(path.join(dir, "init.json"), { session: m.session_id, model: m.model, mode: m.permissionMode, skills: m.skills ?? [],
           commands: m.slash_commands ?? [], plugins: (m.plugins ?? []).map((p) => p.name), at: Date.now() });
-        if (live.state === "starting") set({ state: waiting.length ? "working" : "idle" }, true);
+        set({ mode: m.permissionMode, session: m.session_id, ...(live.state === "starting" ? { state: waiting.length ? "working" : "idle" } : {}) }, true);
       } else if (m.type === "stream_event" && !m.parent_tool_use_id) {
         const e = m.event;
         if (e?.type === "message_start") set({ state: "working", partial: "" });
@@ -153,14 +161,33 @@ function args(rest) {
 const [cmd, key, ...rest] = process.argv.slice(2);
 if (cmd === "--self-check") {
   await selfCheck();
+} else if (cmd === "open") {
+  // From herdr's new-agent menu or Mission (a program run in a new terminal): a new chat-only session in this folder,
+  // in a new tab; the launcher's terminal (and its tab) closes.
+  // The chat pane starts the daemon: closing this terminal ends everything started from it.
+  const cwd = path.resolve(key ?? process.cwd()), k = `c${Date.now().toString(36)}`;
+  const conf = readJson(path.join(HOME, "config.json"), {});
+  const made = execFileSync(conf.herdrApp ?? "herdr-app", ["do", "tab.new", JSON.stringify({ name: "Claude", folder: cwd, mod: "kodr-chat", props: { terminal: k, start: [cwd, ...(key ? rest : [])] } })], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  let out = {};
+  try { out = JSON.parse(made); writeJson(path.join(terminalDir(k), "tab.json"), out); } catch {}
+  // The pane header (kodr-pane) sees a pane's name, not its props: the name says it's a chat-only session.
+  if (out.pane) execFileSync(conf.herdrApp ?? "herdr-app", ["do", "pane.rename", JSON.stringify({ pane: out.pane, name: `kodr:${k}` })], { stdio: "ignore" });
+  const t = process.env.HC_TERMINAL_ID;
+  if (t) for (const a of ["kill", "rm"]) try { execFileSync(conf.hc ?? "hc", [a, t], { stdio: "ignore" }); } catch {}
 } else if (fileURLToPath(import.meta.url) === path.resolve(process.argv[1] ?? "")) {
-  if (!key || !KEY.test(key)) { console.error("usage: kodr-agent.mjs start|send|serve <key> ..."); process.exit(2); }
+  if (!key || !KEY.test(key)) { console.error("usage: kodr-agent.mjs open [cwd] | start|send|serve <key> ..."); process.exit(2); }
   if (cmd === "send") send(key, JSON.parse(rest[0]));
-  else if (cmd === "start") {
-    fs.mkdirSync(terminalDir(key), { recursive: true });
-    const log = fs.openSync(path.join(terminalDir(key), "agent.log"), "a");
-    spawn(process.execPath, [fileURLToPath(import.meta.url), "serve", key, ...rest], { detached: true, stdio: ["ignore", log, log], windowsHide: true, cwd: rest[0] }).unref();
-  } else if (cmd === "serve") await serve(key, rest[0], args(rest.slice(1)), await sdkQuery());
+  else if (cmd === "start") start(key, rest);
+  else if (cmd === "serve") await serve(key, rest[0], args(rest.slice(1)), await sdkQuery());
+}
+
+function start(k, rest) {
+  fs.mkdirSync(terminalDir(k), { recursive: true });
+  const log = fs.openSync(path.join(terminalDir(k), "agent.log"), "a");
+  // Its own environment: a launcher terminal's HC_TERMINAL_ID would make the hooks file this session under it.
+  const env = { ...process.env };
+  delete env.HC_TERMINAL_ID;
+  spawn(process.execPath, [fileURLToPath(import.meta.url), "serve", k, ...rest], { detached: true, stdio: ["ignore", log, log], windowsHide: true, cwd: rest[0], env }).unref();
 }
 
 async function selfCheck() {

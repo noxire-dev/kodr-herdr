@@ -5,6 +5,14 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 ## Use
 - `node bin/install.mjs` installs the mods, the Zed-style theme and the `kodr` layout into herdr,
   and adds **Claude (Kodr)** to herdr's new-agent menu (`+`).
+- **Claude Chat (Kodr)** (same menu; being built, `docs/brief-agent-polish.md`) starts a chat-only session: no terminal,
+  Claude runs through the Agent SDK on your own `claude` and login (`feed/kodr-agent.mjs`, a background process per
+  session that talks through `~/.kodr-herdr/t/<key>/`: `inbox/` in, `live.json` and `init.json` out). The reply
+  streams in as it's written; send, Queue/Steer, stop, permission modes and pasted images go straight to Claude
+  instead of through keys. The hooks, checkpoints, checks and permission cards work as in a terminal session. The pane
+  is named `kodr:<key>`, which tells the pane header it has no terminal; closing it ends that Claude (the transcript
+  stays). `kodr-agent.mjs open [folder]` is the menu entry; `start|send|serve <key>` are its parts. Not yet: the
+  Agents list, Open in terminal, a restart bringing the session back.
 - In any Claude Code pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`). Each agent keeps
   the view you last picked: clicking it in the Agents sidebar opens its chat while that's open. The switch is there only while a Claude runs in the terminal: when it exits, or is killed or crashes inside a shell (herdr keeps calling such a pane Claude Code), the header says shell, the switch goes, and an open chat closes back to the terminal (`feed/kodr-alive.mjs` checks the process tree). A Claude not
   started from Claude (Kodr) is attached on the way (`feed/kodr-attach.mjs`): chat works, but permission cards,
