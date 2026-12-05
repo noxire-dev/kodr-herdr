@@ -1,4 +1,4 @@
-// Kodr's tab bar: herdr's shipped `tabs` mod (copied as is) plus a Mission button for the side panel.
+// Kodr's tab bar: herdr's shipped `tabs` mod (copied as is) plus a Mission button for the side panel and a Browser button.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
@@ -10,6 +10,17 @@ function find(node, id) {
     if (found) return found;
   }
   return null;
+}
+
+// Kodr: the Browser button. It goes to this tab's Browser pane, or opens one beside the focused pane
+// (kodr-pane.browser). It never closes one: closing a pane closes its tabs.
+function browserButton(t, tab) {
+  const open = panes().find((p) => p.tab === tab && p.mod === "herdr-browser");
+  return h_flex().id("panel-browser").h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+    .text_size(12).bg(open?.focused ? t.selected : t.chrome).text_color(open ? t.foreground : t.muted)
+    .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click(() => (open ? run("pane.focus", { pane: open.pane }) : run("kodr-pane.browser")))
+    .child(svg("mods/herdr-browser/globe.svg").size(14)).child("Browser");
 }
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -152,6 +163,7 @@ export default class Tabs extends View {
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
       .child(panelButton("mission", "Mission", "mods/kodr-mission/mission.svg"))
+      .child(browserButton(t,shown[active]?.id))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

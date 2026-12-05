@@ -107,7 +107,8 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   headless Chromium (Edge or Chrome, found by `browser/browser.mjs`; `HERDR_BROWSER` picks another) through CDP
   screencast frames, and sends clicks, drags, the wheel and keys back over CDP. One Chromium per machine, on CDP port
   9333 (`HERDR_BROWSER_PORT`), with its own profile in `~/.herdr-browser/profile` (extensions and sync off): your real
-  browser is never touched. Opened blank with `Ctrl+Shift+I` (`kodr-pane.browser`, beside the focused pane), from Preview, by Ctrl/Cmd-clicking a `localhost` / `127.0.0.1` link in a terminal
+  browser is never touched. Opened blank with **Browser** in the tab bar (after Mission; it goes to the tab's Browser
+  pane when one is open, and is lit while that pane has focus) or `Ctrl+Shift+I` (`kodr-pane.browser`, beside the focused pane), from Preview, by Ctrl/Cmd-clicking a `localhost` / `127.0.0.1` link in a terminal
   (the `kodr` layout's `link_handlers`; other links still go to your browser), or by
   `herdr-app do pane.split '{"direction":"right","mod":"herdr-browser","props":{"url":"http://localhost:3000","key":"any"}}'`.
   - Each pane is one Chromium window, and its tabs are that window's pages. The tab strip shows with two tabs or

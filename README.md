@@ -22,7 +22,7 @@ agent's work needs before you trust it:
   an agent works each one in its own worktree, a fresh reviewer checks it, and merges pass your gate. The goal shows
   in the chat as one live card with each ticket's round and current step, and ends with the crew's report.
 - **Preview**: the dev servers running in your terminals, one key to open them.
-- **Browser pane**: a browser inside herdr, with tabs, beside your terminal. `Ctrl+Shift+I` opens one, and so does
+- **Browser pane**: a browser inside herdr, with tabs, beside your terminal. **Browser** in the tab bar (or `Ctrl+Shift+I`) opens one, and so does
   Ctrl-clicking a `localhost` link. Kodr's Claude drives it with built-in tools (`read_page` at about a third of
   Playwright's tokens, click, type, tabs): its first browser call opens the pane, and you watch every tab it opens.
   Playwright `connectOverCDP` works too.
