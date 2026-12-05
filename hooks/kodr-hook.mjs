@@ -19,7 +19,8 @@ const t = process.env.HC_TERMINAL_ID;
 if (!t || /[\\/]|\.\./.test(t)) process.exit(0);
 // A Claude a tool started inside this terminal (claude -p, the SDK) inherits its HC_TERMINAL_ID. It isn't the
 // terminal's Claude: left in, it would take over the chat, its turns and its permission cards.
-if (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "")) process.exit(0);
+// A chat's own Claude (feed/kodr-agent.mjs) runs through the SDK too, and says so with KODR_SDK.
+if (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") && !process.env.KODR_SDK) process.exit(0);
 const dir = terminalDir(t);
 let input = {};
 try { input = JSON.parse(fs.readFileSync(0, "utf8") || "{}"); } catch {}

@@ -17,6 +17,11 @@ const home = path.join(os.homedir(), ".kodr-herdr");
 const app = process.env.HERDR_APP_HOME ?? path.join(os.homedir(), ".config", "herdr-app");
 const node = process.execPath.replace(/\\/g, "/");
 
+// The Agent SDK that runs a chat's Claude (feed/kodr-agent.mjs).
+if (!fs.existsSync(path.join(root, "node_modules", "@anthropic-ai", "claude-agent-sdk"))) {
+  execFileSync(process.platform === "win32" ? "npm.cmd" : "npm", ["install", "--omit=dev", "--no-audit", "--no-fund"], { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
+}
+
 function which(cmd) {
   try {
     return execFileSync(process.platform === "win32" ? "where" : "which", [cmd], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\r?\n/)[0].trim();
