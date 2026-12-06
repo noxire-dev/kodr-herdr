@@ -131,6 +131,12 @@ export function complete(t) {
     scan(p, `${manifest.name || id}:`, commands, manifest);
   }
   commands.push(...bundled);
+  // A chat-only session's Claude lists what it really has (init.json, from the SDK): anything the scan missed, undescribed.
+  const init = readJson(path.join(terminalDir(t), "init.json"), null);
+  if (init) {
+    const skills = new Set(init.skills ?? []);
+    for (const name of new Set([...(init.skills ?? []), ...(init.slash_commands ?? [])])) commands.push({ name, desc: "", kind: skills.has(name) ? "skill" : "command" });
+  }
   const seen = new Set();
   const unique = commands.filter((c) => !seen.has(c.name) && seen.add(c.name));
   let files = [];
@@ -163,7 +169,9 @@ if (process.argv[2] === "--self-check") {
   put(".claude/plugins/synced/acct/abc-123/.claude-plugin/plugin.json", JSON.stringify({ name: "unslop" }));
   put(".claude/plugins/synced/acct/abc-123/skills/unslop/SKILL.md", "---\nname: unslop\ndescription: Less slop\n---\n");
   put(".claude/plugins/synced/acct/.last-complete-round", "");
-  const out = execFileSync(process.execPath, [fileURLToPath(import.meta.url), "none"], { env: { ...process.env, USERPROFILE: home, HOME: home }, encoding: "utf8" });
+  // A chat-only session's init.json: a skill no folder on disk has.
+  put(".kodr-herdr/t/sdk1/init.json", JSON.stringify({ skills: ["ghost:skill", "simplify"], slash_commands: ["ghost:skill", "compact", "mcp__x__y"] }));
+  const out = execFileSync(process.execPath, [fileURLToPath(import.meta.url), "sdk1"], { env: { ...process.env, USERPROFILE: home, HOME: home }, encoding: "utf8" });
   const by = Object.fromEntries(JSON.parse(out).commands.map((c) => [c.name, c]));
   assert.equal(by["pon:deep"]?.desc, "Folded over two lines.");
   assert.equal(by["pon:flat"]?.desc, "Flat one");
@@ -172,6 +180,9 @@ if (process.argv[2] === "--self-check") {
   assert.equal(by["anthropic-skills:pdf"]?.desc, "PDFs");
   assert.equal(by.simplify?.kind, "skill");
   assert.equal(by["unslop:unslop"]?.desc, "Less slop");
+  assert.equal(by["ghost:skill"]?.kind, "skill");
+  assert.equal(by["mcp__x__y"]?.kind, "command");
+  assert.ok(by.simplify.desc, "a described entry wins over init.json's bare name");
   fs.rmSync(home, { recursive: true, force: true });
   console.log("kodr-complete: ok");
 } else process.stdout.write(JSON.stringify(complete(process.argv[2]) ?? { commands: [], files: [] }));

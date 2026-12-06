@@ -183,6 +183,12 @@ export function feed(t) {
     rows.push({ kind: "end", ms, ...(pendingTurn ? { checkpoint: pendingTurn.sha, stat: pendingTurn.stat, checks: pendingTurn.checks, results: pendingTurn.results } : {}) });
     pendingTurn = null;
   };
+  let stopped = null;
+  const closeStopped = () => {
+    const from = Date.parse(rows.findLast((r) => r.kind === "user")?.at ?? ""), to = Date.parse(stopped.timestamp ?? "");
+    stopped = null;
+    end(Number.isFinite(from) && Number.isFinite(to) ? Math.max(0, to - from) : null);
+  };
   // A message in the person's place, as the terminal shows it: theirs, a slash command, a ! command, or a note.
   const said = (c, l) => {
     const cmd = /<command-name>([^<]*)<\/command-name>/.exec(c), args = /<command-args>([^<]*)<\/command-args>/.exec(c)?.[1]?.trim();
@@ -212,6 +218,10 @@ export function feed(t) {
     let l;
     try { l = JSON.parse(line); } catch { continue; }
     if (l.isSidechain) continue;
+    // The turn's end: a terminal Claude writes turn_duration right after the Stop hooks; an SDK one (a chat-only
+    // session) writes none, so the next message (or the transcript's end) closes it, timed from its prompt.
+    if (stopped && (l.type === "user" || l.type === "assistant")) closeStopped();
+    if (l.type === "system" && l.subtype === "stop_hook_summary" && !l.hookAdditionalContext?.length) { stopped = l; continue; }
     // YAP hands messages to the session as hook context: each one becomes a row.
     if (l.type === "attachment" && l.attachment?.type === "hook_additional_context") {
       for (const c of [].concat(l.attachment.content ?? [])) for (const m of yapMessages(String(c))) rows.push(m);
@@ -285,10 +295,11 @@ export function feed(t) {
           rows.push(row);
         }
       }
-    } else if (l.type === "system" && l.subtype === "turn_duration") end(l.durationMs);
+    } else if (l.type === "system" && l.subtype === "turn_duration") { stopped = null; end(l.durationMs); }
     if (l.uuid && anchors.has(l.uuid)) pendingTurn = anchors.get(l.uuid);
   }
-  if (pendingTurn) end(null);
+  if (stopped) closeStopped();
+  else if (pendingTurn) end(null);
 
   // An ask belongs to the tool call with the same name and input: open ones get a card, finished
   // ones (answered here, in the terminal, or gone) a quiet note.
@@ -488,6 +499,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const cm = feed(t).rows;
     fs.rmSync(d, { recursive: true, force: true });
     assert.deepEqual(cm.map((r) => [r.kind, r.text]), [["user", "my real message"], ["note", "Context compacted: earlier turns were summarized for Claude"]]);
+    // A turn's end: turn_duration in a terminal session; in an SDK one only the Stop hooks' summary, timed from the prompt.
+    const ends = (x) => {
+      fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(d, "t.jsonl"), x.map((y) => JSON.stringify(y)).join("\n"));
+      fs.writeFileSync(path.join(d, "session.json"), JSON.stringify({ session: "s", transcript: path.join(d, "t.jsonl"), cwd: d }));
+      const r = feed(t).rows;
+      fs.rmSync(d, { recursive: true, force: true });
+      return r.map((y) => y.kind === "end" ? ["end", y.ms] : [y.kind, y.text]);
+    };
+    const ask = (u, ts) => ({ type: "user", uuid: u, timestamp: ts, message: { content: u } });
+    const say = (u, text) => ({ type: "assistant", uuid: u, message: { content: [{ type: "text", text }] } });
+    const stopL = (ts) => ({ type: "system", subtype: "stop_hook_summary", timestamp: ts });
+    assert.deepEqual(ends([ask("one", "2026-12-06T10:00:00Z"), say("a1", "first"), stopL("2026-12-06T10:00:04Z"), { type: "system", subtype: "turn_duration", durationMs: 4200 }]),
+      [["user", "one"], ["text", "first"], ["end", 4200]]);
+    assert.deepEqual(ends([ask("one", "2026-12-06T10:00:00Z"), say("a1", "first"), stopL("2026-12-06T10:00:04Z"), { type: "attachment" },
+      ask("two", "2026-12-06T10:01:00Z"), say("a2", "second"), stopL("2026-12-06T10:01:02Z")]),
+      [["user", "one"], ["text", "first"], ["end", 4000], ["user", "two"], ["text", "second"], ["end", 2000]]);
     // A goal handed to yap's crew becomes a crew row after its call; a failed `yap goal` doesn't.
     const crew = [
       { type: "assistant", uuid: "g1", message: { content: [{ type: "tool_use", id: "y1", name: "Bash", input: { command: `yap goal "split the parser" && yap go` } }] } },

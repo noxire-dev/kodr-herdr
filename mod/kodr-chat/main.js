@@ -1078,6 +1078,9 @@ export default class KodrChat extends View {
     const open = (live ? !this.shut.has(key) : this.open.has(key)) || item.work.some((r) => r._i === this.curRow());
     // Folded by hand while it works: what Claude last said about what it's doing, then the live block.
     const said = live && !open ? item.work.filter((r) => r.kind === "text").at(-1) : null;
+    // Folded and over: what Claude wrote between its steps stays readable when it's more than a "Let me check…" line
+    // (a draft, a poem, findings before a fix). ponytail: length heuristic; a per-turn "show all text" if it misfires.
+    const notes = !live && !open ? item.work.filter((r) => r.kind === "text" && (r.text.length >= 160 || r.text.trim().includes("\n"))) : [];
     const started = this.rowsCache?.[item.at - 1]?.kind === "user" ? Date.parse(this.rowsCache[item.at - 1].at ?? "") : NaN;
     const ms = live ? (Number.isFinite(started) ? Date.now() - started : null) : item.end?.ms;
     const busy = item.work.length > 0 || live;
@@ -1097,6 +1100,7 @@ export default class KodrChat extends View {
       .when(open && item.work.length > 0, (el) => el.child(div().ml(2).pl(10).border_l(1).border_color(t.border).child(this.work(item.work, t, live))))
       .when(!open && item.asks.length > 0, (el) => el.child(v_flex().children(item.asks.map((r) => this.tool(r, t)))))
       .when(Boolean(said), (el) => el.child(div().pt(2).pb(4).text_color(t.muted).child(this.reply(said, said._i, t))))
+      .children(notes.map((r) => div().id(`nt${r._i}`).pt(4).pb(4).child(this.reply(r, r._i, t))))
       .when(Boolean(pics), (el) => el.child(pics))
       .when(live, (el) => el.child(this.liveBlock(t, item.work.at(-1), open)))
       .when(Boolean(answer), (el) => el.child(div().pt(10).opacity(answer._i >= this.newFrom ? this.fade() : 1).child(this.reply(answer, answer._i, t))))
@@ -1109,7 +1113,8 @@ export default class KodrChat extends View {
   rows(rows, t) {
     this.rowsCache = rows;
     this.firstUser = rows.findIndex((r) => r.kind === "user");
-    const working = this.status() === "working", items = turns(rows, working);
+    // A message sent (not queued) and not in the transcript yet: the last turn there is over, its last text an answer.
+    const working = this.status() === "working" && !this.pending.some((p) => !p.queued), items = turns(rows, working);
     const lastTurn = items.map((x) => x.kind).lastIndexOf("turn");
     // Which drawn item holds each row, so find can bring a hit into view.
     this.itemOfRow = new Map();
