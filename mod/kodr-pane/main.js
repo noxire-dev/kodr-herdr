@@ -118,7 +118,18 @@ export default class KodrPane extends View {
     const p = this.me();
     if (!p) return;
     const chat = p.mod === CHAT;
-    if (chat && sdkKey(p)) return; // a chat-only session has no terminal to lose
+    // A chat-only session has no terminal to lose: its daemon's live.json says how it's doing.
+    const key = chat && sdkKey(p);
+    if (key) {
+      cx.spawn(async (cx) => {
+        const read = async (f) => { try { return JSON.parse((await readTextFile(`${kodrHome()}/t/${key}/${f}`)) ?? "null"); } catch { return null; } };
+        const l = await read("live.json"), s = await read("session.json");
+        const st = !l || l.state === "ended" ? null : l.asking ? "blocked" : l.state === "working" ? "working" : null;
+        const next = { st, cwd: s?.cwd ?? l?.cwd ?? null, session: Boolean(s?.session ?? l?.session) };
+        if (JSON.stringify(next) !== JSON.stringify(this.sdk)) { this.sdk = next; cx.notify(); }
+      });
+      return;
+    }
     const t = chat ? agentOf(p.pane)?.address : p.terminal;
     if (chat && !t) return this.stale(p.pane, cx);
     if (!t) return;
@@ -219,6 +230,16 @@ export default class KodrPane extends View {
     });
   }
 
+  // Open in terminal (a chat-only session): one way, once Claude is idle (feed/kodr-agent.mjs terminal).
+  toPlainTerminal(key, cx) {
+    this.swap(cx, "Didn't open in a terminal", async () => {
+      const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-agent.mjs`, "terminal", key]);
+      let out = {};
+      try { out = JSON.parse(r.stdout || "{}"); } catch {}
+      if (!out.ok) throw new Error(out.error ?? (r.stderr.trim() || "kodr-agent terminal failed"));
+    });
+  }
+
   button(t, id, name, onClick) {
     return div().id(id).p(3).rounded(3).text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -246,9 +267,10 @@ export default class KodrPane extends View {
     const agent = chat ? agentOf(p.pane) : null;
     const prog = agent?.program ?? p.program;
     const name = this.goneNow && !chat ? "shell" : chat && sdkKey(p) ? "Claude" : chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : ((prog?.agent || prog?.shell) && prog.name) || titleOf(agent?.title ?? p.title) || prog?.name || "shell";
-    const st = this.goneNow ? null : agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
-    const cwd = agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
-    const pic = this.goneNow && !chat ? null : icon(prog, 14, t.dim);
+    const key = chat && sdkKey(p);
+    const st = key ? this.sdk?.st ?? null : this.goneNow ? null : agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
+    const cwd = key ? this.sdk?.cwd : agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
+    const pic = key ? svg("icons/claude.svg").size(14).flex_none().text_color("#d97757") : this.goneNow && !chat ? null : icon(prog, 14, t.dim);
     const pane = p.pane;
     const swappable = chat ? Boolean(agent) && !this.goneNow : canChat(p, this.ended || this.goneNow); // a chat with no live terminal, or a pane whose Claude ended, has nothing to switch to
     return h_flex().id(`kp-head-${pane}`).size_full().px(10).gap(8).items_center()
@@ -259,6 +281,11 @@ export default class KodrPane extends View {
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
       // Left, next to the name: the hover buttons on the right never push it around.
       .when(swappable, (el) => el.child(this.switcher(t, pane, chat, (cx) => (chat ? this.toTerminal(pane, cx) : this.toChat(p, cx)))))
+      .when(Boolean(key) && Boolean(this.sdk?.session), (el) => el.child(div().id(`kp-o-${pane}`).px(8).h(20).flex().flex_none().items_center().rounded(3)
+        .border_1().border_color(t.border).text_size(11.5).text_color(t.dim)
+        .when(!this.busy, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); this.toPlainTerminal(key, cx); }))
+        .tooltip("Go on in a plain Claude Code terminal, when Claude is idle. The chat closes.")
+        .child(this.busy ? "Opening when Claude is idle…" : "Open in terminal")))
       .child(div().flex_1().truncate().text_color(t.dim).child(folder(cwd)))
       .when(st === "working", (el) => el.child(svg("mods/kodr-pane/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(3).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))

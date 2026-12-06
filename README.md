@@ -60,10 +60,10 @@ node bin/install.mjs
 ```
 
 It copies Kodr's mods, a theme and the `kodr` layout into Herdr's home (`~/.config/herdr-app`, or `HERDR_APP_HOME`). It
-also adds **Claude (Kodr)** to Herdr's new-agent menu, and binds Kodr's keys where they're free in the `kodr` layout.
+also adds **Claude (Kodr)** and **Claude (Kodr) terminal** to Herdr's new-agent menu, and binds Kodr's keys where they're free in the `kodr` layout.
 Your own layouts and keys are left alone. Run it again after `git pull`.
 
-Kodr's Claude Code hooks are loaded only by sessions started as **Claude (Kodr)**:
+Kodr's Claude Code hooks are loaded only by sessions started from those two entries:
 `claude --settings ~/.kodr-herdr/claude-settings.json`. To have every Claude in Herdr use them instead, run
 `node bin/install.mjs --global`. That backs up `~/.claude/settings.json` first, and `--local` takes the hooks back
 out. The hooks do nothing outside a Herdr terminal.
@@ -77,8 +77,13 @@ The `kodr/` folder in this repo is the layout as herdr.dev shares it (layouts, m
 
 ## Use
 
-Switch to the `kodr` layout, start **Claude (Kodr)** from `+`, and press `Ctrl+Shift+J` to flip between the terminal
-and the chat.
+Switch to the `kodr` layout and start **Claude (Kodr)** from `+`: a chat tab, with Claude running behind it through
+the Agent SDK on your own `claude` and login. Replies stream in, and permission, question and plan cards come straight
+from Claude. There's no terminal behind it; **Open in terminal** in its header hands the conversation to a plain Claude
+Code terminal when you want one (that's one way: the chat closes).
+
+**Claude (Kodr) terminal** is the older kind: Claude Code's own terminal, with `Ctrl+Shift+J` flipping between it and a
+chat view of it.
 
 | Key (kodr layout) | What it does |
 |---|---|

@@ -59,7 +59,11 @@ if (process.argv.includes("--uninstall")) {
   fs.rmSync(path.join(app, "themes", "kodr-zed.json"), { force: true });
   fs.rmSync(path.join(app, "layouts", "kodr.json"), { force: true });
   const programs = readJson(path.join(app, "programs.json"));
-  if (programs?.programs?.["claude-kodr"]) { delete programs.programs["claude-kodr"]; fs.writeFileSync(path.join(app, "programs.json"), JSON.stringify(programs, null, 2)); }
+  if (programs?.programs?.["claude-kodr"] || programs?.programs?.["claude-kodr-chat"]) {
+    delete programs.programs["claude-kodr"];
+    delete programs.programs["claude-kodr-chat"];
+    fs.writeFileSync(path.join(app, "programs.json"), JSON.stringify(programs, null, 2));
+  }
   const keys = readJson(path.join(app, "keys.json")), kodr = keys?.["layout:kodr"];
   if (kodr) {
     for (const [k, v] of Object.entries(kodr)) if (/^(kodr-|mod.open:kodr-)/.test(String(v))) delete kodr[k];
@@ -115,14 +119,15 @@ fs.cpSync(path.join(root, "herdr", "themes", "kodr-zed.json"), path.join(app, "t
 // The kodr layout is Kodr's own (main stays the person's): replaced on every install.
 fs.cpSync(path.join(root, "herdr", "layout-kodr.json"), path.join(app, "layouts", "kodr.json"));
 
-// "Claude (Kodr)" in herdr's own new-agent menu: an entry added to the person's programs.json,
-// whose other entries are kept as they are.
+// "Claude (Kodr)" and "Claude (Kodr) terminal" in herdr's own new-agent menu: entries added to the person's
+// programs.json, whose other entries are kept as they are. The keys stay as they were (herdr keys running terminals on
+// them); the chat is the plain name since it became the default.
 const programsFile = path.join(app, "programs.json");
 let programs = {};
 try { programs = JSON.parse(fs.readFileSync(programsFile, "utf8")); } catch {}
-programs.programs = { ...(programs.programs ?? {}), "claude-kodr": { name: "Claude (Kodr)", icon: "icons/claude.svg", tint: true, color: "#d97757", run: launch },
+programs.programs = { ...(programs.programs ?? {}), "claude-kodr": { name: "Claude (Kodr) terminal", icon: "icons/claude.svg", tint: true, color: "#d97757", run: launch },
   // A chat-only session: Claude through the Agent SDK, its chat in a new tab (the launcher terminal closes itself).
-  "claude-kodr-chat": { name: "Claude Chat (Kodr)", icon: "icons/claude.svg", tint: true, color: "#d97757", run: [node, `${root}/feed/kodr-agent.mjs`, "open"] } };
+  "claude-kodr-chat": { name: "Claude (Kodr)", icon: "icons/claude.svg", tint: true, color: "#d97757", run: [node, `${root}/feed/kodr-agent.mjs`, "open"] } };
 fs.writeFileSync(programsFile, JSON.stringify(programs, null, 2));
 
 // Kodr's keys, only while the kodr layout shows, and only where the person hasn't bound the key there.

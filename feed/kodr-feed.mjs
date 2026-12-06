@@ -332,7 +332,7 @@ export function feed(t) {
   const shown = rows.filter((r) => !((r.type === "goal" || r.type === "stuck") && carded.has(r.goal)));
   return { terminal: t, cwd: s.cwd, base: s.base, session: s.session, transcript: s.transcript, model, mode, live, draft, panel, reviewed, latest, todos, rows: shown.slice(-MAX_ROWS),
     // A chat-only session: the reply as it streams, and whether its Claude is still running.
-    ...(agent ? { sdk: { state: agent.state, partial: agent.partial || "", error: agent.error ?? null, alive: alive(agent.pid) } } : {}) };
+    ...(agent ? { sdk: { state: agent.state, partial: agent.partial || "", asking: agent.asking ?? 0, error: agent.error ?? null, alive: alive(agent.pid) } } : {}) };
 }
 
 // The permission mode Claude's status line shows right now (Shift+Tab cycles it); null while a

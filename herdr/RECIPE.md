@@ -113,7 +113,8 @@ Left to right, on a `#1c1d26` canvas with 1px `#131319` dividers and no system t
   github.com/noxire-dev/kodr-herdr and run `node bin/install.mjs` (it also installs these files). Without it,
   Mission and the Chat switch say "Kodr's tools aren't installed".
 - **Hooks.** The switch shows for any running Claude, but permission cards, checkpoints and checks need Kodr's
-  hooks. The hooks load only in sessions started as **Claude (Kodr)**, unless you install with `--global`.
+  hooks. The hooks load only in sessions started as **Claude (Kodr)** or **Claude (Kodr) terminal**, unless you
+  install with `--global`.
 - **Re-copy on Herdr updates.** `kodr-tabs` and `kodr-agents` are copies of shipped mods: re-copy them when Herdr
   updates `tabs` or `agents`, then reapply the "Kodr:" parts.
 - **Don't name a mod's state field after a method.** The chat view's state shares `this` with its methods, so a field
@@ -128,7 +129,8 @@ Left to right, on a `#1c1d26` canvas with 1px `#131319` dividers and no system t
 
 1. `herdr-app check mods/<name>` passes for each of the eight `kodr-*` mods, and `layout.switch {"name": "kodr"}`
    shows the sidebar, tab bar with Mission, pane headers and status bar as in the preview.
-2. In a pane running Claude (Kodr), the header shows Terminal | Chat. Chat opens the chat zoomed with the session's
+2. **Claude (Kodr)** from `+` opens a chat tab whose reply streams in, listed under Agents. In a pane running
+   Claude (Kodr) terminal, the header shows Terminal | Chat. Chat opens the chat zoomed with the session's
    turns. Terminal closes it, and the agent stays in the Agents list throughout.
 3. A turn that edits files ends with a changed-files card showing a checkpoint sha. With `.kodr/checks.json` in the
    repo, the card shows "checks pass" or "checks fail".

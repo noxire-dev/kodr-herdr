@@ -12,7 +12,7 @@ import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { checkpoint } from "../lib/checkpoint.mjs";
-import { terminalDir, readJson, writeJson, lastUuid, roundDue } from "../lib/store.mjs";
+import { terminalDir, readJson, writeJson, lastUuid, roundDue, askNote } from "../lib/store.mjs";
 
 const event = process.argv[2];
 const t = process.env.HC_TERMINAL_ID;
@@ -51,7 +51,8 @@ if (event === "session") {
   const prev = readJson(file, null);
   if (prev && prev.session === input.session_id) writeJson(file, { ...prev, ended: Date.now() });
 } else if (event === "ask") {
-  await ask();
+  // A chat-only session's daemon answers through the SDK's canUseTool, with the same cards: no decision here.
+  if (!process.env.KODR_SDK) await ask();
 } else if (event === "stop") {
   stop();
 }
@@ -85,10 +86,7 @@ async function ask() {
       process.stdout.write(out);
       let d = {};
       try { d = JSON.parse(out).hookSpecificOutput?.decision ?? {}; } catch {}
-      const answers = d.updatedInput?.answers;
-      finish(d.behavior === "deny" ? (input.tool_name === "ExitPlanMode" ? "Kept planning" : "Declined in chat")
-        : answers ? `Answered: ${Object.values(answers).join(", ")}`
-        : input.tool_name === "ExitPlanMode" ? "Plan approved" : "Allowed in chat", d.behavior === "deny");
+      finish(askNote(input.tool_name, d), d.behavior === "deny");
     }
     // ponytail: hc every ~1.2 s; an answer file is seen within 300 ms either way.
     if (++polls % 4 === 0) {

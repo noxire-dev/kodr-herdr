@@ -4,20 +4,26 @@
 // files in ~/.kodr-herdr/t/<key>/ (lib/store.mjs):
 //   inbox/<n>.json  what the chat sends: { type: "message", text } | "interrupt" | { type: "mode", mode } |
 //                   { type: "model", model } | "stop"
-//   live.json       { pid, state: "starting"|"working"|"idle"|"ended", partial, error?, at }: the reply as it streams
+//   live.json       { pid, cwd, state: "starting"|"working"|"idle"|"ended", partial, asking, mode, session, error?, at }:
+//                   the reply as it streams, and how many cards wait on the person
+//   asks/<id>.req.json  a tool waiting on a card (the PermissionRequest hook's files): the chat answers in
+//                   <id>.ans.json, and <id>.end.json keeps the note the tool shows after
 //   init.json       the session's model, permission mode, skills, slash commands and plugins
 // The transcript, session.json, asks and checkpoints come from Claude itself and Kodr's hooks, as for a terminal
 // session: the daemon passes HC_TERMINAL_ID=<key> and KODR_SDK=1, so the hooks treat it as the chat's Claude.
 //
 //   kodr-agent.mjs start <key> <cwd> [--resume <session>] [--model <m>] [--mode <m>]   start one in the background
-//   kodr-agent.mjs send <key> <json>                                                   drop a message in its inbox
+//   kodr-agent.mjs send <key> <json>                                                   drop a message in its inbox (a
+//                                                                                      message restarts an ended one)
+//   kodr-agent.mjs terminal <key>      Open in terminal: once Claude is idle, the session goes on as a plain Claude
+//                                      Code terminal (claude --resume) in a new tab, and the chat closes
 //   kodr-agent.mjs serve <key> <cwd> [...]                                             what start runs
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { terminalDir, readJson, writeJson } from "../lib/store.mjs";
+import { terminalDir, readJson, writeJson, askNote } from "../lib/store.mjs";
 
 const HOME = path.join(os.homedir(), ".kodr-herdr");
 const KEY = /^[A-Za-z0-9_-]+$/;
@@ -36,10 +42,25 @@ function claudeBin() {
   } catch { return undefined; }
 }
 
-export function send(key, msg) {
-  const inbox = path.join(terminalDir(key), "inbox");
+const alive = (pid) => { try { return Boolean(pid) && process.kill(pid, 0); } catch (e) { return e.code === "EPERM"; } };
+// Is this session's daemon up? (live.json says so, and its process is there.)
+export function running(key) {
+  const l = readJson(path.join(terminalDir(key), "live.json"), null);
+  return Boolean(l && l.state !== "ended" && alive(l.pid));
+}
+
+// A message to a session whose daemon is gone (closed, crashed, a restart) starts it again on the same conversation:
+// the inbox keeps the message until it's up.
+export function send(key, msg, startFn = start) {
+  const dir = terminalDir(key), inbox = path.join(dir, "inbox");
   fs.mkdirSync(inbox, { recursive: true });
   writeJson(path.join(inbox, `${Date.now()}-${process.pid}-${Math.random().toString(36).slice(2, 6)}.json`), msg);
+  if (msg.type !== "message" || running(key)) return;
+  const l = readJson(path.join(dir, "live.json"), {}), s = readJson(path.join(dir, "session.json"), {});
+  const cwd = s.cwd ?? l.cwd;
+  if (!cwd) return;
+  const session = s.session ?? l.session;
+  startFn(key, [cwd, ...(session ? ["--resume", session] : []), ...(l.mode ? ["--mode", l.mode] : [])]);
 }
 
 // Messages from the inbox, oldest first, each taken once.
@@ -67,7 +88,7 @@ function content(m) {
 export async function serve(key, cwd, opts = {}, query) {
   const dir = terminalDir(key), inbox = path.join(dir, "inbox");
   fs.mkdirSync(inbox, { recursive: true });
-  let live = { pid: process.pid, state: "starting", partial: "", at: Date.now() };
+  let live = { pid: process.pid, cwd, state: "starting", partial: "", asking: 0, mode: opts.mode, session: opts.resume, at: Date.now() };
   let dirty = false, flushTimer = null;
   const flush = () => { flushTimer = null; if (dirty) { dirty = false; writeJson(path.join(dir, "live.json"), { ...live, at: Date.now() }); } };
   // Streamed text arrives in many small pieces: one write per 100 ms is enough for the chat.
@@ -102,6 +123,33 @@ export async function serve(key, cwd, opts = {}, query) {
   const poll = setInterval(take, 500); // fs.watch can miss events on some file systems
   take();
 
+  // A tool that needs the person (a permission, a question, a plan): a card in the chat, as the PermissionRequest hook
+  // makes for a terminal session; the answer comes back in the hook's shape.
+  let asked = 0;
+  const canUseTool = async (tool, input, { signal }) => {
+    const asks = path.join(dir, "asks"), id = `${Date.now()}-${process.pid}-${++asked}`;
+    const req = path.join(asks, `${id}.req.json`), ans = path.join(asks, `${id}.ans.json`), end = path.join(asks, `${id}.end`);
+    const close = (note, declined) => writeJson(end, { note, declined, tool, key: JSON.stringify(input ?? {}), at: Date.now() });
+    writeJson(req, { id, tool, input: input ?? {}, at: Date.now() });
+    set({ asking: live.asking + 1 }, true);
+    try {
+      for (;;) {
+        if (signal?.aborted) { close("Stopped", true); return { behavior: "deny", message: "Stopped", interrupt: true }; }
+        const d = readJson(ans, null)?.hookSpecificOutput?.decision;
+        if (d) {
+          close(askNote(tool, d), d.behavior === "deny");
+          return d.behavior === "deny" ? { behavior: "deny", message: d.message || "The person declined this in the chat." }
+            : { behavior: "allow", updatedInput: d.updatedInput ?? input ?? {} };
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    } finally {
+      fs.rmSync(req, { force: true });
+      fs.rmSync(ans, { force: true });
+      set({ asking: Math.max(0, live.asking - 1) }, true);
+    }
+  };
+
   const settingsFile = path.join(HOME, "claude-settings.json");
   const mcp = readJson(path.join(HOME, "mcp.json"), {})?.mcpServers;
   const mode = opts.mode ?? "bypassPermissions";
@@ -114,6 +162,7 @@ export async function serve(key, cwd, opts = {}, query) {
       permissionMode: mode,
       allowDangerouslySkipPermissions: true,
       includePartialMessages: true,
+      canUseTool,
       pathToClaudeCodeExecutable: opts.bin ?? claudeBin(),
       settings: fs.existsSync(settingsFile) ? settingsFile : undefined,
       mcpServers: mcp,
@@ -147,7 +196,7 @@ export async function serve(key, cwd, opts = {}, query) {
     watcher?.close();
     clearTimeout(flushTimer);
     dirty = true;
-    live = { ...live, state: "ended", partial: "" };
+    live = { ...live, state: "ended", partial: "", asking: 0 };
     flush();
   }
 }
@@ -161,6 +210,8 @@ function args(rest) {
 const [cmd, key, ...rest] = process.argv.slice(2);
 if (cmd === "--self-check") {
   await selfCheck();
+} else if (cmd === "terminal" && KEY.test(key ?? "")) {
+  await toTerminal(key);
 } else if (cmd === "open") {
   // From herdr's new-agent menu or Mission (a program run in a new terminal): a new chat-only session in this folder,
   // in a new tab; the launcher's terminal (and its tab) closes.
@@ -181,6 +232,24 @@ if (cmd === "--self-check") {
   else if (cmd === "serve") await serve(key, rest[0], args(rest.slice(1)), await sdkQuery());
 }
 
+// Open in terminal: one way. Claude finishes its turn, the daemon ends, and `claude --resume` (Kodr's launch, so hooks,
+// checkpoints and the Terminal | Chat switch work as for any Claude (Kodr)) goes on with the same conversation in a new
+// tab in its folder. The chat pane closes.
+async function toTerminal(k) {
+  const dir = terminalDir(k), conf = readJson(path.join(HOME, "config.json"), {});
+  const s = readJson(path.join(dir, "session.json"), null) ?? {}, l = readJson(path.join(dir, "live.json"), {});
+  const session = s.session ?? l.session, cwd = s.cwd ?? l.cwd;
+  if (!session || !cwd) { console.log(JSON.stringify({ ok: false, error: "This chat has no conversation yet: send a message first." })); process.exit(1); }
+  send(k, { type: "stop" });
+  for (let i = 0; running(k) && i < 1200; i++) await new Promise((r) => setTimeout(r, 500));
+  const app = (name, a) => JSON.parse(execFileSync(conf.herdrApp ?? "herdr-app", ["do", name, JSON.stringify(a)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }) || "{}");
+  const launch = conf.launch ?? ["claude"];
+  const out = app("tab.new", { name: "Claude", folder: cwd, argv: [...launch, "--resume", session], focus: true });
+  const pane = readJson(path.join(dir, "tab.json"), {}).pane;
+  if (pane) try { app("pane.close", { pane }); } catch {}
+  console.log(JSON.stringify({ ok: true, ...out }));
+}
+
 function start(k, rest) {
   fs.mkdirSync(terminalDir(k), { recursive: true });
   const log = fs.openSync(path.join(terminalDir(k), "agent.log"), "a");
@@ -196,13 +265,20 @@ async function selfCheck() {
   process.env.USERPROFILE = process.env.HOME = home;
   const k = "sdkcheck", dir = terminalDir(k);
   assert.ok(dir.startsWith(home) || dir.includes("kodr-herdr")); // terminalDir reads homedir at call time
-  const seen = [];
+  const seen = [], asked = [];
   // A fake Claude: answers each message with streamed text, then a result; stops when the input ends.
   const fake = ({ prompt, options }) => {
     seen.push(options);
     const gen = (async function* () {
       yield { type: "system", subtype: "init", session_id: "s1", model: "haiku", permissionMode: options.permissionMode, skills: ["unslop:unslop"], slash_commands: ["clear"], plugins: [{ name: "unslop" }] };
       for await (const m of prompt) {
+        if (m.message.content === "ask") {
+          // A question card: the chat's answer comes back as the tool's input.
+          const r = await options.canUseTool("AskUserQuestion", { questions: [{ question: "Which?" }] }, { signal: new AbortController().signal });
+          asked.push(r);
+          yield { type: "result", subtype: "success", is_error: false, result: "ok" };
+          continue;
+        }
         yield { type: "stream_event", event: { type: "message_start" } };
         for (const w of ["Hel", "lo ", m.message.content]) yield { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: w } } };
         await new Promise((r) => setTimeout(r, 150));
@@ -222,10 +298,33 @@ async function selfCheck() {
   assert.equal(readJson(path.join(dir, "init.json")).skills[0], "unslop:unslop");
   assert.equal(seen[0].env.HC_TERMINAL_ID, k);
   assert.equal(seen[0].permissionMode, "bypassPermissions");
+
+  // A card: the request appears in asks/, the chat's answer file (hook-shaped) ends it with the answers.
+  send(k, { type: "message", text: "ask" });
+  let req = null;
+  for (let i = 0; !req && i < 40; i++) { await new Promise((r) => setTimeout(r, 50)); req = fs.readdirSync(path.join(dir, "asks")).find((f) => f.endsWith(".req.json")); }
+  assert.ok(req, "a card request");
+  assert.equal(readJson(path.join(dir, "live.json")).asking, 1);
+  const id = req.replace(".req.json", "");
+  writeJson(path.join(dir, "asks", `${id}.ans.json`), { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { answers: { "Which?": "A" } } } } });
+  for (let i = 0; !asked.length && i < 40; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(asked[0], { behavior: "allow", updatedInput: { answers: { "Which?": "A" } } });
+  assert.equal(readJson(path.join(dir, "asks", `${id}.end`)).note, "Answered: A");
+  assert.deepEqual(fs.readdirSync(path.join(dir, "asks")).filter((f) => !f.endsWith(".end")), []);
+
   send(k, { type: "stop" });
   await run;
   assert.equal(readJson(path.join(dir, "live.json")).state, "ended");
+  assert.equal(readJson(path.join(dir, "live.json")).asking, 0);
   assert.deepEqual(fs.readdirSync(path.join(dir, "inbox")), []);
+
+  // A message to an ended session starts it again on the same conversation, in its folder and mode.
+  const starts = [];
+  writeJson(path.join(dir, "live.json"), { ...readJson(path.join(dir, "live.json")), mode: "plan" });
+  send(k, { type: "interrupt" }, (...a) => starts.push(a));
+  assert.equal(starts.length, 0, "only a message restarts it");
+  send(k, { type: "message", text: "again" }, (...a) => starts.push(a));
+  assert.deepEqual(starts, [[k, [home, "--resume", "s1", "--mode", "plan"]]]);
   fs.rmSync(home, { recursive: true, force: true });
   console.log("kodr-agent: ok");
 }

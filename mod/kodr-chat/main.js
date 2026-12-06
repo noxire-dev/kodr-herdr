@@ -136,9 +136,9 @@ export default class KodrChat extends View {
       cx.spawn(async (cx) => {
         try {
           const l = JSON.parse((await readTextFile(`${termDir(t)}/live.json`).catch(() => null)) ?? "null");
-          if (l && this.target === t && this.view?.sdk && (l.partial !== this.view.sdk.partial || l.state !== this.view.sdk.state)) {
-            if (l.state !== this.view.sdk.state) this.dirty = true; // a turn ended or began: the rows change too
-            this.view.sdk = { ...this.view.sdk, state: l.state, partial: l.partial || "" };
+          if (l && this.target === t && this.view?.sdk && (l.partial !== this.view.sdk.partial || l.state !== this.view.sdk.state || (l.asking ?? 0) !== this.view.sdk.asking)) {
+            if (l.state !== this.view.sdk.state || (l.asking ?? 0) !== this.view.sdk.asking) this.dirty = true; // a turn or a card began or ended: the rows change too
+            this.view.sdk = { ...this.view.sdk, state: l.state, partial: l.partial || "", asking: l.asking ?? 0 };
             if (this.follow) this.stick = true;
             cx.notify();
           }
@@ -187,7 +187,7 @@ export default class KodrChat extends View {
   // herdr's word for the agent, except that a spinner on Claude's screen means it works: herdr's status can lag behind.
   status() {
     const sdk = this.view?.sdk;
-    if (sdk) return sdk.alive && sdk.state === "working" ? "working" : sdk.alive ? "idle" : "done";
+    if (sdk) return sdk.alive && sdk.asking ? "blocked" : sdk.alive && sdk.state === "working" ? "working" : sdk.alive ? "idle" : "done";
     const s = agents().find((a) => a.address === this.target)?.status ?? "idle";
     return s !== "blocked" && this.view?.live ? "working" : s;
   }
@@ -893,7 +893,7 @@ export default class KodrChat extends View {
 
   // "or answer in the terminal", on the first waiting card only (render resets it).
   terminalHint(t) {
-    if (this.hinted) return div();
+    if (this.hinted || this.sdk()) return div(); // a chat-only session has no terminal
     this.hinted = true;
     return div().text_size(ts(12.5)).text_color(t.dim).child("or answer in the terminal");
   }

@@ -89,6 +89,11 @@ const chatOf = (address) => {
 };
 const viewOf = (a) => chatOf(a.address) ?? a.pane;
 
+// Kodr: a chat-only session (feed/kodr-agent.mjs) has no terminal, so herdr doesn't list it. Its pane is named
+// "kodr:<key>", and its daemon's live.json says how it's doing.
+const sdkKey = (p) => (p.mod === "kodr-chat" && /^kodr:([A-Za-z0-9_-]+)$/.exec(p.name ?? "")?.[1]) || null;
+const SDK_PROGRAM = { name: "Claude", icon: "icons/claude.svg", tint: true, agent: true };
+
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
@@ -108,11 +113,51 @@ export default class Agents extends View {
       this.poll(cx);
     });
     cx.timer.every(4000, (cx) => this.poll(cx));
+    // Kodr: chat-only sessions' states, read often enough that a card shows as Needs you within a second.
+    this.sdkLive = {};
+    this.sdkDone = new Set();
+    cx.timer.every(1000, (cx) => this.pollSdk(cx));
+  }
+
+  pollSdk(cx) {
+    const keys = panes().map(sdkKey).filter(Boolean);
+    if (!keys.length || this.sdkPolling) return;
+    this.sdkPolling = true;
+    cx.spawn(async (cx) => {
+      const next = {};
+      for (const k of keys) {
+        try { next[k] = JSON.parse((await readTextFile(`${home()}/.kodr-herdr/t/${k}/live.json`)) ?? "null"); } catch {}
+      }
+      const word = (l) => (!l || l.state === "ended" ? "idle" : l.asking ? "blocked" : l.state === "working" || l.state === "starting" ? "working" : "idle");
+      let changed = false;
+      for (const k of keys) {
+        const was = word(this.sdkLive[k]), now = word(next[k]);
+        if (was !== now) changed = true;
+        // Finished while you weren't looking: done, until you look (as herdr does for terminals).
+        if (was === "working" && now === "idle" && !panes().find((p) => sdkKey(p) === k)?.focused) this.sdkDone.add(k);
+      }
+      this.sdkLive = next;
+      this.sdkPolling = false;
+      if (changed) cx.notify();
+    });
+  }
+
+  sdkAgents() {
+    const where = new Map(spaces().flatMap((sp) => sp.tabs.map((tab, i) => [tab.id, { sp, tab, i }])));
+    return panes().flatMap((p) => {
+      const k = sdkKey(p), w = where.get(p.tab);
+      if (!k || !w) return [];
+      const l = this.sdkLive[k];
+      if (p.focused) this.sdkDone.delete(k);
+      const status = !l || l.state === "ended" ? "idle" : l.asking ? "blocked" : l.state === "working" || l.state === "starting" ? "working" : this.sdkDone.has(k) ? "done" : "idle";
+      return [{ address: k, pane: p.pane, space: w.sp.id, space_name: w.sp.name, tab: p.tab, tab_index: w.i, tab_name: w.tab.name,
+        status, app: "claude-code", program: SDK_PROGRAM, title: w.tab.name, pane_name: p.name, seq: 0, pinned: false, focused: p.focused, sdk: true }];
+    });
   }
 
   // Kodr: one feed run for every agent on this computer (`vps/t7` has no Kodr state here).
   poll(cx) {
-    const ts = agents().map((a) => a.address).filter((a) => !a.includes("/"));
+    const ts = [...agents().map((a) => a.address).filter((a) => !a.includes("/")), ...panes().map(sdkKey).filter(Boolean)];
     if (!this.config || this.polling || !ts.length) return;
     this.polling = true;
     cx.spawn(async (cx) => {
@@ -266,7 +311,9 @@ export default class Agents extends View {
     if (props()?.sortMenu) return this.sortMenu(t);
     const collapsed = narrow();
     const sort = sortOf();
-    let list = agents();
+    // Kodr: chat-only sessions too, each in its space's place (grouping takes neighbours as a group).
+    const order = new Map(spaces().map((sp, i) => [sp.id, i]));
+    let list = [...agents(), ...this.sdkAgents()].sort((x, y) => (order.get(x.space) ?? 0) - (order.get(y.space) ?? 0));
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     this.migratePins(all);
@@ -401,7 +448,7 @@ export default class Agents extends View {
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
+        .when(this.hovered === a.address && !a.sdk, el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
         .child(this.status(t, a, byPriority && !isPinned));
       return v_flex()
