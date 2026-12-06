@@ -5,11 +5,12 @@
 //   node browser.mjs           start or reuse, print JSON
 //   node browser.mjs --stop    close it
 //   node browser.mjs --mcp     the herdr-browser MCP server for agents (tools.mjs)
+//   node browser.mjs --hold|--release <target>   the pane's Take over / Hand back (held.json: the tools skip that tab)
 //   node browser.mjs --self-check
 // HERDR_BROWSER picks the executable, HERDR_BROWSER_PORT the port (default 9333).
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 export const PORT = Number(process.env.HERDR_BROWSER_PORT) || 9333;
@@ -68,17 +69,38 @@ async function pages() {
 // so an agent's first browser call opens the pane beside it.
 async function mcp() {
   const { CdpBrowser, connectCdp, handle, pageJs } = await import("./tools.mjs");
-  const browser = new CdpBrowser(() => connectCdp(`http://127.0.0.1:${PORT}`), pageJs());
+  let who = "An agent";
+  const browser = new CdpBrowser(() => connectCdp(`http://127.0.0.1:${PORT}`), pageJs(), undefined, (target) => use(target, who));
   const { createInterface } = await import("node:readline");
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     let req;
     try { req = JSON.parse(line); } catch { continue; }
+    if (req.method === "initialize" && /claude/i.test(req.params?.clientInfo?.name ?? "")) who = "Claude";
     // Calls run one after another, in order: a tool call can open the pane that the next one needs.
     const res = await handle(req, browser, ensurePane);
     if (res) process.stdout.write(JSON.stringify(res) + "\n");
   }
   process.exit(0); // the client went away; the open CDP socket would keep us running
+}
+
+// The pane shows who drives which tab (driving.json) and lets the person take a tab over (held.json, a list of
+// target ids the pane writes): the tools then leave that tab alone.
+export function use(target, who, dir = join(homedir(), ".herdr-browser")) {
+  let held = [];
+  try { held = JSON.parse(readFileSync(join(dir, "held.json"), "utf8")); } catch {}
+  if (Array.isArray(held) && held.includes(target)) throw new Error("The user took this tab over in the Browser pane. Don't use it (or open another tab to get around it); ask them in your reply, and go on once they hand it back.");
+  try { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "driving.json"), JSON.stringify({ target, who, at: Date.now() })); } catch {}
+}
+
+// The pane's Take over / Hand back.
+export function hold(target, on, dir = join(homedir(), ".herdr-browser")) {
+  let held = [];
+  try { held = JSON.parse(readFileSync(join(dir, "held.json"), "utf8")); } catch {}
+  const next = on ? [...new Set([...(Array.isArray(held) ? held : []), target])] : (Array.isArray(held) ? held : []).filter((t) => t !== target);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "held.json"), JSON.stringify(next));
+  return { ok: true, held: next };
 }
 
 async function ensurePane() {
@@ -109,6 +131,19 @@ function selfCheck() {
   assert(candidates("win32", { HERDR_BROWSER: "x" })[0] === "x", "HERDR_BROWSER wins");
   const a = args(9333, "/p");
   assert(a.includes("--remote-debugging-port=9333") && a.includes("--user-data-dir=/p") && a[0] === "--headless=new", "args");
+  // A tool call marks its tab as driven; a tab the person took over refuses.
+  const d = mkdtempSync(join(tmpdir(), "hb-"));
+  use("T1", "Claude", d);
+  assert(JSON.parse(readFileSync(join(d, "driving.json"), "utf8")).target === "T1", "driving.json names the tab");
+  hold("T2", true, d);
+  hold("T3", true, d);
+  hold("T3", false, d);
+  assert(JSON.stringify(JSON.parse(readFileSync(join(d, "held.json"), "utf8"))) === '["T2"]', "hold and release");
+  let refused = false;
+  try { use("T2", "Claude", d); } catch { refused = true; }
+  assert(refused, "a held tab refuses");
+  use("T1", "Claude", d);
+  rmSync(d, { recursive: true, force: true });
   console.log("herdr-browser self-check ok");
 }
 
@@ -116,5 +151,6 @@ if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, "/").replace(/
   const cmd = process.argv[2];
   if (cmd === "--self-check") selfCheck();
   else if (cmd === "--mcp") await mcp();
+  else if ((cmd === "--hold" || cmd === "--release") && process.argv[3]) console.log(JSON.stringify(hold(process.argv[3], cmd === "--hold")));
   else console.log(JSON.stringify(await (cmd === "--stop" ? stop() : start())));
 }

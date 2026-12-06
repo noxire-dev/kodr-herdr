@@ -9,8 +9,11 @@ Open `localhost:3000` next to the agent building it, and watch it click through 
   and tabs: Ctrl+T, Ctrl+W, Ctrl+Tab, or the strip's **+** and ×. Clicks, drags, the wheel, keys and the clipboard work.
 - **Agents drive it** through the `herdr-browser` MCP server: `read_page` (the page's text plus a numbered list of
   what you can click or type into, about a third of the tokens of Playwright MCP's snapshot), `click`, `type`,
-  `scroll`, `navigate`, `switch_tab`, `list_tabs`, `close_tabs` and `screenshot`. An agent's first call opens a pane
-  beside you if none is open, and you see every tab it opens.
+  `point`, `scroll`, `navigate`, `switch_tab`, `list_tabs`, `close_tabs` and `screenshot`. An agent's first call opens a
+  pane beside you if none is open, and you see every tab it opens.
+- **You watch it work**: a cursor glides to what the agent clicks or types into and outlines it; `point` pins a
+  numbered note on an element (a bug, a change, where to click) that stays until the page changes. While an agent
+  drives a tab, the pane says so with **Take over**: the tools then leave that tab alone until you **Hand back**.
 - **Its own browser**: a headless Edge or Chrome with its own profile, so your real browser and its logins are never
   touched. Playwright's `chromium.connectOverCDP("http://127.0.0.1:9333")` reaches the same tabs.
 

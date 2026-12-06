@@ -128,7 +128,7 @@ export default class Agents extends View {
       for (const k of keys) {
         try { next[k] = JSON.parse((await readTextFile(`${home()}/.kodr-herdr/t/${k}/live.json`)) ?? "null"); } catch {}
       }
-      const word = (l) => (!l || l.state === "ended" ? "idle" : l.asking ? "blocked" : l.state === "working" || l.state === "starting" ? "working" : "idle");
+      const word = (l) => (!l || l.state === "ended" ? "idle" : l.asking ? "blocked" : l.state === "working" ? "working" : "idle");
       let changed = false;
       for (const k of keys) {
         const was = word(this.sdkLive[k]), now = word(next[k]);
@@ -149,7 +149,7 @@ export default class Agents extends View {
       if (!k || !w) return [];
       const l = this.sdkLive[k];
       if (p.focused) this.sdkDone.delete(k);
-      const status = !l || l.state === "ended" ? "idle" : l.asking ? "blocked" : l.state === "working" || l.state === "starting" ? "working" : this.sdkDone.has(k) ? "done" : "idle";
+      const status = !l || l.state === "ended" ? "idle" : l.asking ? "blocked" : l.state === "working" ? "working" : this.sdkDone.has(k) ? "done" : "idle";
       return [{ address: k, pane: p.pane, space: w.sp.id, space_name: w.sp.name, tab: p.tab, tab_index: w.i, tab_name: w.tab.name,
         status, app: "claude-code", program: SDK_PROGRAM, title: w.tab.name, pane_name: p.name, seq: 0, pinned: false, focused: p.focused, sdk: true }];
     });

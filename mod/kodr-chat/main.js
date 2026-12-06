@@ -35,6 +35,10 @@ const TOOL_ICON = { Read: "file", Write: "pencil", Edit: "pencil", MultiEdit: "p
 const TOOL_VERB = { Read: "Read", Write: "Write", Edit: "Edit", MultiEdit: "Edit", Bash: "Run", PowerShell: "Run",
   Grep: "Search", Glob: "Find", WebFetch: "Fetch", WebSearch: "Search the web", Task: "Agent", Agent: "Agent",
   TodoWrite: "Update plan", TaskCreate: "Add task", TaskUpdate: "Update task", TaskList: "List tasks", Skill: "Skill", AskUserQuestion: "Question", ExitPlanMode: "Plan" };
+// The Browser pane's tools (browser/tools.mjs), however the MCP server is named in Claude's config.
+const BROWSER_TOOL = /^mcp__herdr-browser__(\w+)$/;
+const BROWSER_VERB = { navigate: "Open", click: "Click", type: "Type into", point: "Point out", read_page: "Read the page",
+  screenshot: "Screenshot", scroll: "Scroll", list_tabs: "List tabs", switch_tab: "Switch tab", close_tabs: "Close tabs" };
 // Per-space notification levels, as mod/kodr-pane/attention.js names them (a mod can't import another mod's files).
 const NOTIFY_LEVELS = [["all", "All"], ["needs", "Needs me"], ["off", "Off"]];
 const MAX_W = 960;
@@ -817,7 +821,7 @@ export default class KodrChat extends View {
         .rounded(4).border_1().border_color(t.border).text_size(ts(12.5)).text_color(t.muted).cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.fork(r, cx))
         .child(svg(icon("fork")).size(12)).child(this.forking ? "Forking…" : "Fork from here")))
-      .child(v_flex().id(`u${i}`).max_w(720).px(16).py(12).gap(8)
+      .child(v_flex().id(`u${i}`).min_w(0).max_w(720).px(16) /* min_w(0): shrinks in a narrow pane instead of spilling off its left edge */.py(12).gap(8)
       .rounded(8).border_1().border_color(t.border).bg(t.surface).text_color(t.foreground)
       .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(4).border_1().border_color(t.border)))))
@@ -858,6 +862,8 @@ export default class KodrChat extends View {
     if (r.name === "Task" || r.name === "Agent") return [r.detail?.agent ? `Agent · ${r.detail.agent}` : "Agent", r.summary];
     if (r.name === "AskUserQuestion") return ["Question", r.detail?.questions?.[0]?.question ?? ""];
     if (r.name === "ExitPlanMode") return ["Plan", "ready for review"];
+    const b = BROWSER_TOOL.exec(r.name ?? "");
+    if (b) return [BROWSER_VERB[b[1]] ?? b[1], b[1] === "read_page" || b[1] === "screenshot" || b[1] === "list_tabs" || r.summary === "{}" ? "" : r.summary];
     return [TOOL_VERB[r.name] ?? r.name, r.summary];
   }
 
@@ -1070,6 +1076,28 @@ export default class KodrChat extends View {
         .child(div().max_w(360).truncate().font_family(mono).text_size(ts(12)).text_color(t.dim).child(`${this.label(r)[0]} ${this.short(r.summary ?? "")}`)))));
   }
 
+  // The turn used the Browser pane: one line outside the fold, where it went and how many steps, and a way to it.
+  browserStrip(item, t) {
+    const steps = item.work.filter((r) => r.kind === "tool" && BROWSER_TOOL.test(r.name ?? ""));
+    if (!steps.length) return null;
+    const url = steps.filter((r) => r.name.endsWith("__navigate")).at(-1)?.summary;
+    const where = url ? url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : null;
+    const pins = steps.filter((r) => r.name.endsWith("__point") && r.state === "ok" && r.summary && !/^\{|^clear/.test(r.summary)).length;
+    const bits = [where, `${steps.length} step${steps.length === 1 ? "" : "s"}`, pins ? `${pins} pinned` : null].filter(Boolean);
+    return h_flex().id(`web${item.at}`).mt(6).h(30).px(10).gap(8).items_center().rounded(6).border_1().border_color(t.border).bg(t.chrome)
+      .text_size(ts(13)).text_color(t.muted)
+      .child(svg(icon("globe")).size(13).flex_none().text_color(t.dim))
+      .child(div().flex_none().text_color(t.foreground).child("Browser"))
+      .child(div().flex_1().min_w(0).truncate().child(bits.join(" · ")))
+      .child(div().id(`webgo${item.at}`).px(8).h(22).flex().items_center().rounded(4).cursor_pointer().text_color(t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => {
+          // The Browser pane Claude used: this tab's, or any; none open (closed since) opens one.
+          const all = panes().filter((p) => p.mod === "herdr-browser"), here = focused()?.tab;
+          const p = all.find((x) => x.tab === here) ?? all[0];
+          p ? run("pane.focus", { pane: p.pane }) : run("kodr-pane.browser");
+        }).child("Show →"));
+  }
+
   // One turn the way the terminal folds it: "Worked for 1m 32s · 6 tool calls ›", the answer, its files.
   // While Claude works the turn is open, step by step as the terminal shows it, down to the live block; it folds when
   // it ends. A permission or question card never hides in the fold.
@@ -1092,7 +1120,7 @@ export default class KodrChat extends View {
       .when(!open && hidden > 0, (el) => el.child(div().px(6).rounded(4).bg(MARK.hit).text_color(t.foreground).child(`${hidden} match${hidden === 1 ? "" : "es"}`)))
       .when(item.stats.failed > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${item.stats.failed} failed`)))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
-    const answer = item.answer, pics = this.pictures(item, t);
+    const answer = item.answer, pics = this.pictures(item, t), web = this.browserStrip(item, t);
     const carded = item.files.length > 0 || /\d+ files? changed/.test(item.end?.stat ?? "");
     return v_flex().id(`turn${item.at}`).pt(6)
       .on_hover((h, cx) => { if (h) this.hover = key; else if (this.hover === key) this.hover = null; cx.notify(); })
@@ -1102,6 +1130,7 @@ export default class KodrChat extends View {
       .when(Boolean(said), (el) => el.child(div().pt(2).pb(4).text_color(t.muted).child(this.reply(said, said._i, t))))
       .children(notes.map((r) => div().id(`nt${r._i}`).pt(4).pb(4).child(this.reply(r, r._i, t))))
       .when(Boolean(pics), (el) => el.child(pics))
+      .when(Boolean(web), (el) => el.child(web))
       .when(live, (el) => el.child(this.liveBlock(t, item.work.at(-1), open)))
       .when(Boolean(answer), (el) => el.child(div().pt(10).opacity(answer._i >= this.newFrom ? this.fade() : 1).child(this.reply(answer, answer._i, t))))
       .when(!live && carded, (el) => el.child(this.filesCard(item, t)))

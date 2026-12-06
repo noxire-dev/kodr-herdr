@@ -151,7 +151,9 @@ export function feed(t) {
   };
   const summarize = (input = {}) => {
     if (input.taskId) return `#${input.taskId}${input.status ? ` → ${input.status.replace("_", " ")}` : ""}`;
-    const v = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.subject ?? input.description ?? input.query ?? input.skill;
+    const v = input.command ?? input.file_path ?? input.pattern ?? input.url ?? input.subject ?? input.description ?? input.query ?? input.skill
+      // The Browser pane's tools: a pin's note, a scroll's way, an element by its read_page ref.
+      ?? input.note ?? input.direction ?? (input.ref != null ? `element ${input.ref}` : undefined);
     return clip(String(rel(typeof v === "string" ? v : JSON.stringify(input))), 200);
   };
   const turns = readJson(path.join(dir, "turns.json"), { turns: [] }).turns;

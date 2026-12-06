@@ -141,7 +141,13 @@ Every feature in detail, with the command names scripts and keys can use. The RE
     `--mcp-config ~/.kodr-herdr/mcp.json`; needs Node 22+). The tools are `browser/tools.mjs`, ported from
     Deft's CDP mode, with `browser/page.js` run in an isolated world of the page: `read_page` (page text
     plus numbered elements, a third of Playwright's tokens), `click`, `type`,
-    `scroll`, `navigate` (`new_tab`), `switch_tab`, `list_tabs`, `close_tabs`, `screenshot`. Its first call starts the
+    `point` (a numbered note pinned on an element until the page changes; `clear`), `scroll`, `navigate` (`new_tab`),
+    `switch_tab`, `list_tabs`, `close_tabs`, `screenshot`. Clicks and typing show a cursor gliding to the element and
+    an outline on it. Each call writes `~/.herdr-browser/driving.json`; for 10 s after, the pane shows "Claude is using
+    this tab" with **Take over**, which adds the tab to `held.json` (`browser.mjs --hold|--release <target>`; script
+    commands `herdr-browser.take` / `.hand-back`): every tool then refuses that tab and tells Claude to ask you, until
+    **Hand back**. In the chat a turn that used the browser gets a strip under its work line (where it went, steps,
+    pins) with **Show →** to its pane, and its steps read as Open, Click, Type into, Point out. Its first call starts the
     Chromium and, when no pane is open, splits one off the focused pane. The pane shows whichever of its tabs was
     activated last, by you or an agent; a new tab from an agent opens in the pane you last clicked into. Playwright
     `chromium.connectOverCDP("http://127.0.0.1:9333")` works too.

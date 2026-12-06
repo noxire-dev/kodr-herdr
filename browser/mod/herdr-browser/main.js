@@ -22,6 +22,7 @@ const ICON = "mods/herdr-browser";
 const BAR = 34; // toolbar height
 const TABS = 28; // tab strip height, shown with two tabs or more
 const POLL = 700;
+const DRIVEN = 10_000; // ms after an agent's last tool call that the tab still counts as driven
 const SETTLE = 1000; // ms a frame stays on screen before it counts as loaded
 const GAP = 250; // ms between frames at most: herdr decodes each one as a new image
 const KEEP = 40; // frame files kept; the ones still on screen are never removed
@@ -60,8 +61,13 @@ export default class Browser extends View {
     this.address.on("submit", (_e, cx) => this.go(this.address.value(), cx));
     if (checking()) return;
     this.start(cx);
-    cx.spawn(async () => {
-      for (;;) if ((await nextCommand()) === "focus") (this.url === "about:blank" ? this.address : this.handle).focus();
+    // herdr-browser.focus, and .take / .hand-back (the pill's buttons, for scripts) on the focused pane.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        if (c === "focus") (this.url === "about:blank" ? this.address : this.handle).focus();
+        else if (c === "take" || c === "hand-back") await this.hold(c === "take", cx);
+      }
     });
   }
 
@@ -80,6 +86,7 @@ export default class Browser extends View {
     // Written by install.mjs: where Node and browser.mjs are.
     const config = JSON.parse((await readTextFile(`${home()}/.herdr-browser/config.json`).catch(() => null)) ?? "null");
     if (!config?.node) throw new Error("herdr-browser isn't installed: run node install.mjs in its folder");
+    this.config = config;
     const r = await exec(config.node, [`${config.root}/browser.mjs`], { timeout: 20_000 });
     const out = JSON.parse(r.stdout || "{}");
     if (!out.ok) throw new Error(out.error || r.stderr.trim() || "browser.mjs didn't answer");
@@ -141,6 +148,27 @@ export default class Browser extends View {
       if (s.front !== this.target) await this.show(s.front, cx);
     }
     if (before !== this.tabs.length > 1) this.resize();
+    await this.agent();
+    cx.notify();
+  }
+
+  // Who drives the tab on screen (browser.mjs --mcp writes driving.json on each tool call), and whether you took it over.
+  async agent() {
+    const read = async (f) => { try { return JSON.parse((await readTextFile(`${home()}/.herdr-browser/${f}`)) ?? "null"); } catch { return null; } };
+    const d = await read("driving.json"), held = await read("held.json");
+    this.held = Array.isArray(held) ? held : [];
+    this.driver = d && d.target === this.target && Date.now() - d.at < DRIVEN ? d.who || "An agent" : null;
+  }
+
+  // Take over: the tools refuse this tab until you hand it back.
+  async hold(on, cx) {
+    const target = this.target;
+    if (!target) return;
+    // herdr's fs writes only under its own home: browser.mjs keeps held.json.
+    if (!this.config) return;
+    await exec(this.config.node, [`${this.config.root}/browser.mjs`, on ? "--hold" : "--release", target], { timeout: 10_000 }).catch(() => null);
+    await this.agent();
+    if (on) this.handle.focus();
     cx.notify();
   }
 
@@ -395,6 +423,7 @@ export default class Browser extends View {
 
     const box = this.box();
     const ready = this.state === "ready";
+    const held = Boolean(this.target) && (this.held ?? []).includes(this.target);
     const body = this.state === "error" ? center(`Couldn't start the browser: ${this.error}`, t.blocked, ["Retry", (cx) => this.start(cx)])
       : this.state === "gone" ? center("The browser closed.", t.dim, ["Reopen", (cx) => this.start(cx)])
       : this.state === "starting" ? center("Starting the browser…", t.dim)
@@ -447,7 +476,7 @@ export default class Browser extends View {
           .child(this.note === "copied" ? "Copied" : ready ? `CDP ${this.port}` : ""))
         .child(tool("kb-ext", "external", (cx) => cx.open_url(this.url), /^https?:/.test(this.url))))
       .child(div().flex_none().h(2).when(this.loading, (el) => el.bg(t.accent)))
-      .child(div().id("kb-view").flex_1().min_h(0).overflow_hidden().track_focus(this.handle)
+      .child(div().id("kb-view").relative().flex_1().min_h(0).overflow_hidden().track_focus(this.handle)
         .on_mouse_down("left", (e) => this.press("left", e))
         .on_mouse_up("left", (e) => { this.pressed = null; this.mouse("mouseReleased", e, { button: "left", clickCount: e.click_count }); })
         .on_mouse_down("right", (e) => this.press("right", e))
@@ -455,6 +484,21 @@ export default class Browser extends View {
         .on_mouse_move((e) => this.move(e))
         .on_scroll_wheel((e) => this.mouse("mouseWheel", e, { deltaX: -e.delta.x, deltaY: -e.delta.y }))
         .on_key_down((e, cx) => this.key(e, cx))
-        .child(body));
+        .child(body)
+        .when(ready && Boolean(this.target) && (held || Boolean(this.driver)), (el) => el.child(this.pill(t, held))));
+  }
+
+  // Over the page's bottom edge, while an agent drives this tab or after you took it over.
+  pill(t, held) {
+    const btn = (id, label, on) => div().id(id).px(8).h(22).flex().items_center().rounded(4).cursor_pointer()
+      .bg(t.background).border_1().border_color(t.border).text_size(12).text_color(t.foreground).hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); on(cx); }).child(label);
+    return h_flex().absolute().bottom(12).left_0().right_0().justify_center()
+      .child(h_flex().id("kb-pill").pl(12).pr(5).h(32).gap(10).items_center().rounded(6).bg(t.surface ?? t.background)
+        .border_1().border_color(held ? t.border : t.accent).shadow_md().text_size(12.5)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .when(!held, (el) => el.child(div().size(7).rounded(4).bg(t.accent)))
+        .child(div().text_color(held ? t.dim : t.foreground).child(held ? "You have this tab. Agents leave it alone." : `${this.driver} is using this tab`))
+        .child(held ? btn("kb-back-to", "Hand back", (cx) => this.hold(false, cx)) : btn("kb-take", "Take over", (cx) => this.hold(true, cx))));
   }
 }

@@ -62,11 +62,21 @@ assert.equal(log.filter(([m]) => m === "Page.createIsolatedWorld").length, 2);
 await assert.rejects(b.call("navigate", { url: "file:///etc/passwd" }), /Only http/);
 await assert.rejects(b.call("read_page", { tabId: 42 }), /No tab 42/);
 
+// point pins a note on a ref (stale refs refuse); a tab the user took over refuses every tool, new tabs included
+assert.match(textOf(await b.call("point", { ref: 1, note: "This price is wrong", tabId: 1 })), /Pinned/);
+await assert.rejects(b.call("point", { ref: 9, note: "x", tabId: 1 }), /refs are stale/);
+await assert.rejects(b.call("point", { tabId: 1 }), /needs ref and note/);
+const held = new Set(["A"]);
+const guarded = new CdpBrowser(async () => cdp, pageJs(), 0, async (t) => { if (held.has(t)) throw new Error("took this tab over"); });
+guarded.num("A");
+await assert.rejects(guarded.call("click", { ref: 1, tabId: 1 }), /took this tab over/);
+await assert.rejects(guarded.call("close_tabs", { tabIds: [1] }), /took this tab over/);
+
 // MCP: tools/call runs `before` (open the pane) first; errors come back as isError, unknown tools never reach it
 let opened = 0;
 const before = async () => { opened++; };
 const listed = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, b, before);
-assert.deepEqual(listed.result.tools.map((t) => t.name), ["list_tabs", "navigate", "switch_tab", "close_tabs", "read_page", "click", "type", "scroll", "screenshot"]);
+assert.deepEqual(listed.result.tools.map((t) => t.name), ["list_tabs", "navigate", "switch_tab", "close_tabs", "read_page", "click", "type", "point", "scroll", "screenshot"]);
 const r = await handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_tabs" } }, b, before);
 assert.equal(opened, 1);
 assert.ok(!r.result.isError);

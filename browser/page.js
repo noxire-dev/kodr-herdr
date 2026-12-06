@@ -49,12 +49,16 @@ globalThis.__herdrBrowser = (() => {
     }
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ block: "center", inline: "nearest" });
-    const r = el.getBoundingClientRect();
-    S.x = Math.min(r.left + Math.min(r.width / 2, 48), innerWidth - 24);
-    S.y = r.top + Math.min(r.height / 2, 24);
-    Object.assign(S.box.style, { left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px`, opacity: "1" });
+    S.last = el;
+    aim();
+    S.box.style.opacity = "1";
     S.pointer.style.opacity = "1";
-    S.pointer.style.transform = `translate(${S.x}px,${S.y}px)`;
+    // The outline, pointer and pins follow their elements when the page scrolls or re-lays out (the pane resizes it).
+    if (!S.placing) {
+      S.placing = () => requestAnimationFrame(place);
+      addEventListener("scroll", S.placing, true);
+      addEventListener("resize", S.placing);
+    }
     clearTimeout(S.fade);
     S.fade = setTimeout(() => { S.pointer.style.opacity = "0"; S.box.style.opacity = "0"; }, 4000);
     return new Promise((done) => setTimeout(() => {
@@ -138,12 +142,65 @@ globalThis.__herdrBrowser = (() => {
     return true;
   }
 
+  // A numbered pin with a note on an element, so the person sees what the agent means. Pins follow the element as the
+  // page scrolls and stay until the page changes or clearPoints().
+  async function pointRef(ref, note) {
+    const el = getRef(ref);
+    await agentCursor(el, "point");
+    const ACCENT = "#1348dc";
+    const pin = document.createElement("div");
+    const n = (S.pins ??= []).length + 1;
+    pin.style.cssText = "position:absolute;display:flex;align-items:flex-start;gap:6px;max-width:320px;";
+    const dot = document.createElement("span");
+    dot.textContent = String(n);
+    dot.style.cssText = `flex:none;width:22px;height:22px;border-radius:50%;background:${ACCENT};color:#fff;border:2px solid #fff;` +
+      'box-shadow:0 2px 6px rgba(0,0,0,.35);font:600 12px/18px system-ui,sans-serif;text-align:center;';
+    const card = document.createElement("span");
+    card.textContent = note;
+    card.style.cssText = "padding:5px 9px 6px;border-radius:6px;background:#111827;color:#f9fafb;box-shadow:0 4px 14px rgba(0,0,0,.35);" +
+      "font:500 12.5px/1.4 system-ui,sans-serif;white-space:pre-wrap;";
+    pin.append(dot, card);
+    S.box.parentNode.append(pin);
+    S.pins.push({ el, pin });
+    clearTimeout(S.fade); // the outline stays on the last thing pointed at
+    place();
+    return n;
+  }
+
+  function aim() {
+    const el = S.last;
+    if (!el?.isConnected) return;
+    const r = el.getBoundingClientRect();
+    S.x = Math.min(r.left + Math.min(r.width / 2, 48), innerWidth - 24);
+    S.y = r.top + Math.min(r.height / 2, 24);
+    Object.assign(S.box.style, { left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px` });
+    S.pointer.style.transform = `translate(${S.x}px,${S.y}px)`;
+  }
+
+  function place() {
+    aim();
+    for (const { el, pin } of S.pins ?? []) {
+      const r = el.getBoundingClientRect();
+      const left = Math.max(4, Math.min(r.right - 11, innerWidth - 40)), top = Math.max(4, r.top - 11);
+      Object.assign(pin.style, { left: `${left}px`, top: `${top}px`, display: el.isConnected ? "flex" : "none" });
+    }
+  }
+
+  function clearPoints() {
+    for (const { pin } of S.pins ?? []) pin.remove();
+    const n = S.pins?.length ?? 0;
+    S.pins = [];
+    if (S.box) S.box.style.opacity = "0";
+    if (S.pointer) S.pointer.style.opacity = "0";
+    return n;
+  }
+
   function scroll(direction) {
     const y = { up: -innerHeight * 0.8, down: innerHeight * 0.8 }[direction];
     y === undefined ? scrollTo(0, direction === "top" ? 0 : document.body.scrollHeight) : scrollBy(0, y);
     return `Scrolled ${direction}.`;
   }
 
-  return { readPage, describe, clickRef, typeRef, scroll };
+  return { readPage, describe, clickRef, typeRef, pointRef, clearPoints, scroll };
 })();
 true;
