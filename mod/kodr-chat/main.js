@@ -190,7 +190,8 @@ export default class KodrChat extends View {
           else if (verb === "find-close") this.closeFind(cx);
           else this.findStep(verb === "find-next" ? 1 : -1, cx);
         }
-        else if (c === "modes") { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); }
+        else if (c === "opts") { this.modeMenu = this.modeMenu === "opts" ? false : "opts"; this.menu = null; cx.notify(); }
+        else if (c === "modes") { this.modeMenu = this.modeMenu === "modes" ? false : "modes"; this.menu = null; cx.notify(); }
         else if (c.startsWith("mode-") && modeOf(c.slice(5))) this.setMode(c.slice(5), cx);
       }
     });
@@ -1195,69 +1196,55 @@ export default class KodrChat extends View {
     return out;
   }
 
+  // A small popover over the prompt, in the log's mono: one 26px line per choice. modeMenu is "modes" (the permission
+  // mode token, Ctrl+Shift+M) or "opts" (the ⋯ token: this chat's options).
+  popover(id, t, w, right = false) {
+    return v_flex().id(id).mb(6).py(4).w(ts(w)).when(right, (el) => el.self_end()).when(!right, (el) => el.ml(GUTTER + 4))
+      .rounded(6).border_1().border_color(t.input).bg(t.popover).shadow_md().font_family(codeFont()).text_size(ts(12));
+  }
+
+  popHead(t, label) {
+    return div().px(10).pt(4).pb(2).text_size(ts(10.5)).text_color(t.dim).child(label);
+  }
+
   modeMenuView(t) {
+    if (this.modeMenu === "opts") return this.optsMenuView(t);
     const cur = this.view?.mode;
-    return v_flex().id("mode-menu").mb(6).py(4).w(ts(410)).rounded(8).border_1().border_color(t.input).bg(t.popover)
-      .child(div().px(10).pt(4).pb(6).text_size(ts(12.5)).text_color(t.dim).child("Permissions"))
-      .children(MODES.map((m) => h_flex().id(`mm-${m.id}`).px(10).py(6).gap(10).items_start().cursor_pointer()
+    return this.popover("mode-menu", t, 380)
+      .child(this.popHead(t, "permissions · shift+tab cycles"))
+      .children(MODES.map((m) => h_flex().id(`mm-${m.id}`).h(26).px(10).gap(8).items_center().cursor_pointer()
         .when(m.id === cur, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.setMode(m.id, cx))
-        .child(div().w(14).pt(1).flex_none().child(m.id === cur ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
-        .child(v_flex().flex_1().gap(1)
-          .child(div().text_size(ts(13.5)).text_color(m.id === "bypass" ? t.blocked : t.foreground).child(m.label))
-          .child(div().text_size(ts(12.5)).text_color(t.dim).child(m.desc)))))
-      .child(div().px(10).pt(6).pb(4).text_size(ts(12)).text_color(t.dim).child("Same as Shift+Tab in the terminal"))
-      .child(div().mt(4).h(1).bg(t.input))
-      .child(div().px(10).pt(8).pb(6).text_size(ts(12.5)).text_color(t.dim).child("Chat"))
-      .child(h_flex().id("opt-fork").px(10).py(6).gap(10).items_start().cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.toggleFork(cx))
-        .child(div().w(14).pt(1).flex_none().child(this.forkOn() ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
-        .child(v_flex().flex_1().gap(1)
-          .child(div().text_size(ts(13.5)).text_color(t.foreground).child("Fork from a message"))
-          .child(div().text_size(ts(12.5)).text_color(t.dim).child("Branch at any of your messages, in a new tab"))))
-      .child(h_flex().id("opt-notify").px(10).py(6).gap(10).items_start().cursor_pointer().hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.toggleNotify(cx))
-        .child(div().w(14).pt(1).flex_none().child(this.notifyOn() ? svg(icon("check")).size(13).text_color(t.foreground) : div()))
-        .child(v_flex().flex_1().gap(1)
-          .child(div().text_size(ts(13.5)).text_color(t.foreground).child("Desktop notifications"))
-          .child(div().text_size(ts(12.5)).text_color(t.dim).child("When a Claude needs you and Herdr isn't in front"))))
-      .child(this.spaceNotifyRow(t))
-      .child(this.choiceRow("opt-size", "Text size", "kodr.chat.size", "m", SIZES, t))
-      .child(this.choiceRow("opt-font", "Font", "kodr.chat.font", "zed", FONTS, t));
+        .child(div().w(10).flex_none().text_color(t.accent).child(m.id === cur ? "›" : ""))
+        .child(div().w(ts(104)).flex_none().whitespace_nowrap().text_color(m.id === "bypass" ? t.blocked : t.foreground).child(m.label.toLowerCase()))
+        .child(div().flex_1().min_w(0).truncate().font_family(chatFont() ?? "sans-serif").text_size(ts(12)).text_color(t.dim).child(m.desc))));
   }
 
-  // A chat look option as segments (shared, so every chat follows).
-  choiceRow(id, label, key, fallback, choices, t) {
-    const cur = shared(key) ?? fallback;
-    const seg = ([k, name]) => div().id(`${id}-${k}`).px(8).h(22).flex().items_center().text_size(ts(12.5))
-      .when(k === cur, (el) => el.bg(t.selected).text_color(t.foreground))
-      .when(k !== cur, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { setShared(key, k); cx.notify(); }))
-      .child(name);
-    return h_flex().id(id).px(10).py(6).gap(10).items_center()
-      .child(div().w(14).flex_none())
-      .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child(label))
-      .child(h_flex().flex_none().rounded(4).border_1().border_color(t.input).overflow_hidden().children(choices.map(seg)));
-  }
-
-  // Notifications for this chat's space: All (needs you and done), Needs me (permissions, questions), Off.
-  // kodr-pane reads kodr.notify.spaces ({ space id: level }, "all" when unset) before it notifies.
-  spaceNotifyRow(t) {
+  // This chat's options, each on one line: a name, then its value as small segments.
+  optsMenuView(t) {
     const a = agents().find((x) => x.address === this.target);
     const space = a?.space ?? focused()?.space;
-    if (!space) return div();
-    const levels = shared("kodr.notify.spaces") ?? {}, cur = NOTIFY_LEVELS.some(([k]) => k === levels[space]) ? levels[space] : "all";
-    const seg = ([k, label]) => div().id(`nl-${k}`).px(8).h(22).flex().items_center().text_size(ts(12.5))
-      .when(k === cur, (el) => el.bg(t.selected).text_color(t.foreground))
-      .when(k !== cur, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { setShared("kodr.notify.spaces", { ...(shared("kodr.notify.spaces") ?? {}), [space]: k }); cx.notify(); }))
-      .child(label);
-    return h_flex().id("opt-space-notify").px(10).py(6).gap(10).items_center()
-      .child(div().w(14).flex_none())
-      .child(v_flex().flex_1().gap(1)
-        .child(div().text_size(ts(13.5)).text_color(t.foreground).child(`Notifications in ${a?.space_name ?? "this space"}`))
-        .child(div().text_size(ts(12.5)).text_color(t.dim).child({ all: "Needs you, and done", needs: "Only when a Claude needs you", off: "None from this space" }[cur])))
-      .child(h_flex().flex_none().rounded(4).border_1().border_color(t.input).overflow_hidden().children(NOTIFY_LEVELS.map(seg)));
+    const levels = shared("kodr.notify.spaces") ?? {};
+    const level = NOTIFY_LEVELS.some(([k]) => k === levels[space]) ? levels[space] : "all";
+    const row = (id, label, segs) => h_flex().id(id).h(28).px(10).gap(8).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(label)).child(segs);
+    const segs = (id, cur, choices, pick) => h_flex().flex_none().rounded(4).border_1().border_color(t.input).overflow_hidden()
+      .children(choices.map(([k, name]) => div().id(`${id}-${k}`).px(6).h(20).flex().items_center().text_size(ts(11.5))
+        .when(k === cur, (el) => el.bg(t.selected).text_color(t.foreground))
+        .when(k !== cur, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { pick(k); cx.notify(); }))
+        .child(String(name).toLowerCase())));
+    const onOff = (id, on, flip) => segs(id, on ? "on" : "off", [["on", "on"], ["off", "off"]], (k) => { if ((k === "on") !== on) flip(); });
+    return this.popover("opts-menu", t, 340, true)
+      .child(this.popHead(t, "this chat"))
+      .child(row("opt-fork", "fork from a message", onOff("of", this.forkOn(), () => setShared("kodr.chat.fork", !this.forkOn()))))
+      .child(row("opt-size", "text size", segs("os", shared("kodr.chat.size") ?? "m", SIZES, (k) => setShared("kodr.chat.size", k))))
+      .child(row("opt-font", "font", segs("ofn", shared("kodr.chat.font") ?? "zed", FONTS, (k) => setShared("kodr.chat.font", k))))
+      .child(div().mt(4).h(1).bg(t.input))
+      .child(this.popHead(t, "notifications"))
+      .child(row("opt-notify", "desktop, when herdr is behind", onOff("on", this.notifyOn(), () => setShared("kodr.notify.desktop", !this.notifyOn()))))
+      .when(Boolean(space), (el) => el.child(row("opt-space-notify", `in ${a?.space_name ?? "this space"}`,
+        segs("nl", level, NOTIFY_LEVELS, (k) => setShared("kodr.notify.spaces", { ...(shared("kodr.notify.spaces") ?? {}), [space]: k })))));
   }
 
   menuView(t) {
@@ -1265,17 +1252,16 @@ export default class KodrChat extends View {
     if (this.menuSeek) { this.menuScroll.scroll_to_item(index); this.menuSeek = false; }
     // Tags only tell sources apart when the list mixes them (a skill among commands); built-ins go untagged.
     const mixed = new Set(items.map((it) => it.tag)).size > 1;
-    return v_flex().id("menu").mb(6).max_h(32 * 9 + 8).py(4).rounded(8).border_1().border_color(t.input).bg(t.popover)
-      .overflow_y_scroll().track_scroll(this.menuScroll)
-      .when(!items.length, (el) => el.child(div().h(32).px(12).flex().items_center().text_size(ts(13.5)).text_color(t.dim)
-        .child(kind === "@" ? "No files match" : kind === "$" ? "No skills match" : "No commands match")))
-      .children(items.map((it, i) => h_flex().id(`mi${i}`).h(32).flex_none().px(12).gap(10).items_center().cursor_pointer()
+    return this.popover("menu", t, 620).max_h(26 * 8 + 10).overflow_y_scroll().track_scroll(this.menuScroll)
+      .when(!items.length, (el) => el.child(div().h(26).px(10).flex().items_center().text_color(t.dim)
+        .child(kind === "@" ? "no files match" : kind === "$" ? "no skills match" : "no commands match")))
+      .children(items.map((it, i) => h_flex().id(`mi${i}`).h(26).flex_none().px(10).gap(10).items_center().cursor_pointer()
         .when(i === index, (el) => el.bg(t.selected)).when(i !== index, (el) => el.hover((s) => s.bg(t.hover)))
         .on_click((_e, cx) => { this.menu.index = i; this.accept(cx); })
-        .when(kind === "@", (el) => el.child(svg(icon("file")).size(13).flex_none().text_color(t.dim)))
-        .child(div().flex_none().max_w(320).truncate().text_size(ts(13.5)).text_color(t.foreground).child(kind === "@" ? it.label : `${kind}${it.label}`))
-        .child(div().flex_1().min_w(0).truncate().text_size(ts(13)).text_color(t.dim).child(it.desc))
-        .when(mixed && Boolean(it.tag) && it.tag !== "built-in", (el) => el.child(div().flex_none().text_size(ts(12)).text_color(t.dim).child(it.tag)))));
+        .child(div().w(10).flex_none().text_color(t.accent).child(i === index ? "›" : ""))
+        .child(div().flex_none().max_w(ts(300)).truncate().text_color(t.foreground).child(kind === "@" ? it.label : `${kind}${it.label}`))
+        .child(div().flex_1().min_w(0).truncate().font_family(chatFont() ?? "sans-serif").text_size(ts(12)).text_color(t.dim).child(it.desc))
+        .when(mixed && Boolean(it.tag) && it.tag !== "built-in", (el) => el.child(div().flex_none().text_size(ts(11)).text_color(t.dim).child(it.tag)))));
   }
 
   // What Enter does while Claude works: Queue or Steer (remembered; Ctrl+Enter does the other).
@@ -1311,17 +1297,14 @@ export default class KodrChat extends View {
         .text_size(ts(13)).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))
       .child(v_flex().id("composer")
-        // Pasted images, before sending: a thumbnail each (a chip while the copy is still being made).
-        .when(this.images.length > 0, (el) => el.child(h_flex().pl(GUTTER + 4).pb(8).gap(8).items_end()
-          .children(this.images.map((im, k) => div().id(`pw${k}`).relative()
-            .child(im.path
-              ? image(im.path).id(`pi${k}`).h(64).max_w(160).rounded(4).border_1().border_color(t.input)
-              : h_flex().id(`pi${k}`).h(64).w(88).items_center().justify_center().rounded(4).border_1().border_color(t.input).text_color(t.dim)
-                  .child(svg(icon("image")).size(16)))
+        // Pasted images, before sending: a chip each on one line (a tiny thumbnail, its name, ×), so the prompt keeps its room.
+        .when(this.images.length > 0, (el) => el.child(h_flex().pl(GUTTER + 4).pb(6).gap(6).flex_wrap().font_family(codeFont()).text_size(ts(11.5))
+          .children(this.images.map((im, k) => h_flex().id(`pw${k}`).h(24).pl(3).pr(2).gap(6).items_center().rounded(4).border_1().border_color(t.input).bg(t.background)
+            .child(im.path ? image(im.path).id(`pi${k}`).size(18).rounded(2) : div().id(`pi${k}`).size(18).rounded(2).bg(t.hover).loop("opacity", { from: 0.3, to: 1, period: 900 }))
+            .child(div().text_color(t.muted).child(`image ${k + 1}`))
             // ×: out of the chat and out of Claude's input.
-            .child(div().id(`px${k}`).absolute().top(4).right(4).size(18).flex().items_center().justify_center().rounded(4)
-              .bg(t.background).border_1().border_color(t.input).text_color(t.muted).cursor_pointer()
-              .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.dropImage(k, cx))
+            .child(div().id(`px${k}`).size(18).flex().items_center().justify_center().rounded(3).text_color(t.dim).cursor_pointer()
+              .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.dropImage(k, cx))
               .child(svg(icon("x")).size(10)))))))
         .child(h_flex().items_start()
           .child(div().w(GUTTER).flex_none().pr(14).pt(1).flex().justify_end().font_family(codeFont()).text_size(ts(11)).text_color(t.dim)
@@ -1339,10 +1322,11 @@ export default class KodrChat extends View {
           .child(this.token("slash", t, "/", (cx) => this.insert("/", cx)))
           .child(this.token("skill", t, "$", (cx) => this.insert("$", cx)))
           .when(Boolean(mode), (el) => el.child(this.token("mode", t, (this.modeBusy ? `${m?.label ?? mode}…` : m?.label ?? mode).toLowerCase() + " ▾",
-            (cx) => { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); },
-            mode === "bypass" ? t.blocked : mode === "manual" ? t.working : t.foreground, this.modeMenu)))
+            (cx) => { this.modeMenu = this.modeMenu === "modes" ? false : "modes"; this.menu = null; cx.notify(); },
+            mode === "bypass" ? t.blocked : mode === "manual" ? t.working : t.foreground, this.modeMenu === "modes")))
           .child(div().flex_1())
           .when(status === "working", (el) => el.child(this.enterSwitch(t)))
+          .child(this.token("opts", t, "⋯", (cx) => { this.modeMenu = this.modeMenu === "opts" ? false : "opts"; this.menu = null; cx.notify(); }, null, this.modeMenu === "opts"))
           .child(this.token("model", t, modelName(this.view?.model).toLowerCase() + " ▾", (cx) => this.insert("/model ", cx)))
           .when(busy, (el) => el.child(this.token("stop", t, "■ stop", (cx) => this.interrupt(cx), t.blocked)))
           .when(!busy || Boolean(this.input.value().trim()), (el) => el.child(this.input.value().trim() || this.images.length
