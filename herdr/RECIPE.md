@@ -61,7 +61,7 @@ sheet on a darker `#16171e` frame; no status row (agent counts sit in the Agents
   - Permission asks, questions and plans are cards; answering in the chat or in the terminal both count.
   - Scrolled up, the chat stays put and offers Jump to latest.
   - Ctrl+F finds in the chat ("2 of 5").
-  - `Ctrl+Shift+M` opens the permission mode menu and the chat options, including this space's notifications
+  - `Ctrl+Shift+M` opens the permission mode menu; the composer's ⋯ token holds the chat options, including this space's notifications
     (All / Needs me / Off).
   - A goal the chat's Claude hands to yap's crew (`yap goal`) becomes a live card with its tickets and, at the
     end, the crew's report.

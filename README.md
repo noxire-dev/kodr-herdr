@@ -88,7 +88,7 @@ chat view of it.
 | Key (kodr layout) | What it does |
 |---|---|
 | `Ctrl+Shift+J` | Terminal ⇄ Chat for this Claude |
-| `Ctrl+Shift+M` | Permission mode, chat options, this space's notifications |
+| `Ctrl+Shift+M` | Permission mode (chat options and notifications: the ⋯ by the model) |
 | `Ctrl+F` (in a chat) | Find in the chat |
 | `Ctrl+Shift+R` | Review this session's turns |
 | `Ctrl+Shift+G` | Mission |

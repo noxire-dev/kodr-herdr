@@ -114,7 +114,7 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   commit opens the PR, squash-merges it, cleans up and moves the card to Done by itself. Auto steps are logged to
   `~/.kodr-herdr/mission.log`. `kodr-mission.open-<N>` opens a card.
 - Desktop notifications (Windows): when a Claude needs you or finishes while you're elsewhere. Per space in the
-  `Ctrl+Shift+M` menu: All, Needs me (only permissions and questions), Off.
+  ⋯ menu (the composer's ⋯ token): All, Needs me (only permissions and questions), Off.
 - Preview (`Ctrl+Shift+U`, `mod.open:kodr-preview`): the dev servers running in herdr's terminals, the shown space's
   first: any local port that answers HTTP and whose process descends from a terminal (an agent's background
   `npm run dev` included). Enter (or **Pane**) opens it in a Browser pane beside the focused pane; **Deft** opens it in
@@ -162,7 +162,7 @@ Pinned paths are put back as the base commit has them before the checks run, so 
 Bypass is offered (the session starts with `--allow-dangerously-skip-permissions`) but never the default.
 
 ## Keys (kodr layout)
-- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes and chat options. `Ctrl+F` (in a chat): find. `Ctrl+Shift+U`: Preview. `Ctrl+Shift+I`: a Browser pane.
+- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes (chat options are under the composer's ⋯). `Ctrl+F` (in a chat): find. `Ctrl+Shift+U`: Preview. `Ctrl+Shift+I`: a Browser pane.
 - The installer adds these to `keys.json` under `layout:kodr`, only where the key is free.
 - Task lists need `CLAUDE_CODE_ENABLE_TASKS=true` in Claude's environment.
 
