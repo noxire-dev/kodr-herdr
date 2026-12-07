@@ -10,27 +10,18 @@ keep themselves, questions they asked you, and the Rinai issues when Rinai is in
 
 ## What you see
 
-Left to right, on a `#1c1d26` canvas with 1px `#131319` dividers and no system title bar (traffic lights at 12,16):
+Herdr 0.1.19's sheet layout (`main`), with Kodr's parts swapped in. Tab, pane header and program are one rounded
+sheet on a darker `#16171e` frame; no status row (agent counts sit in the Agents heading).
 
-- **Sidebar, 268px** (min 44, max 480, not resizable), background `chrome` `#1c1d26`, top to bottom:
-  - A 46px brand row (shipped `workspace-chrome`, drags the window).
-  - **Spaces** (shipped `spaces`).
-  - **Agents** (`kodr-agents`), the two lists sharing the height 1:1 (min 90 each). It is Herdr's agents list plus
-    a second line under each agent: the task its Claude has in progress, else its `yap doing` line, with "2/5"
-    for how far through its task list it is.
-  - A 69px footer (shipped `workspace-chrome` with `footer: true`): Settings and Add machine.
-- **Work column**:
-  - A 42px **tab bar** (`kodr-tabs`): Herdr's tabs plus a **Mission** button at the right, before the window
-    buttons.
-  - The **body**, 8px padding and 8px gap. It holds the active tab's panes, background `#222431`, a 1px `#131319`
-    border, square corners, no gap between panes. Each pane has a 30px **header** (`kodr-pane`, always shown): the
-    program's icon and name, a **Terminal | Chat** segmented switch (20px tall, 11.5px text; the current side filled
-    `#2f3346`), the folder in `#61657f`, then the status. Working is a spinning 12px circle in `#e5c07b`. Blocked is a
-    "Needs you" chip in `#e06c75` on a 15% tint. Done is a 6px `#6f8cf7` square. Split, zoom and close icons show on
-    hover.
-  - A **side panel**, 420px (min 280, max 900), hidden until asked for. It is a stack of shipped `files`, shipped
-    `changes` and **Mission** (`kodr-mission`).
-  - A 28px **status bar** (shipped `workspace-status`).
+- **Sidebar, 268px**, folds to a rail: herdr's `sheet-side` search row, Spaces and footer, with **Agents**
+  (`kodr-agents`) in between. It is sheet-side's agents list plus chat-only sessions and a second line under each
+  agent: the task its Claude has in progress, else its `yap doing` line, with "2/5" for its task list.
+- **Tab bar, 46px** (`kodr-tabs`): sheet-tabs (the active tab joins the sheet) plus **Mission** and **Browser**
+  buttons before the window buttons.
+- **Panes**: a 32px header (`kodr-pane`, always shown) colored like the program when it paints its own background:
+  the program's icon and name, a **Terminal | Chat** switch on Kodr terminals (or **Open in terminal** on a chat),
+  the folder and branch, then the status (spinner, "Needs you" chip, done dot). Split, zoom and close show on hover.
+- **Side panel**, 420px, hidden until asked for: shipped `files`, `changes` and **Mission** (`kodr-mission`).
 - **The chat** (`kodr-chat`, opened by the switch, zoomed over its terminal) is a centered column, 820px at most:
   - Your messages are right-aligned bubbles on `#2b2d3c`, up to 620px wide.
   - The work line is muted `#61657f` with a chevron; the answer is markdown in `#c8cee6`.
@@ -82,12 +73,11 @@ Left to right, on a `#1c1d26` canvas with 1px `#131319` dividers and no system t
 
 ## Built from
 
-- **Layout `kodr`** (cloned from `main` 0.1.16):
-  `row[ column sidebar(268px)[ block brand(workspace-chrome, 46px), column[ block spaces(spaces), block agents(kodr-agents) ], block footer(workspace-chrome {footer:true}, 69px) ], column work[ block tabs(kodr-tabs, 42px), row work-body(padding 8, gap 8)[ block main(tab: active, pane header kodr-pane 30px always, border 1 border, radius 0, gap 0, lone), column panel(420px, hidden)[ stack panel-body[ files, changes, mission(kodr-mission) ] ] ], block status(workspace-status, 28px) ] ]`.
-  Background `canvas`, `terminal_padding` [12, 8], divider 1px `border`, `titlebar: none`.
+- **Layout `kodr`** (cloned from `main` 0.1.19 by swapping in `kodr-agents`, `kodr-tabs`, `kodr-pane` and a `mission`
+  child in the panel stack; `link_handlers: ["herdr-browser"]`, theme `kodr-zed`).
 - **Kodr's mods**:
-  - `kodr-tabs` and `kodr-agents` are copies of the shipped `tabs` and `agents` with small additions (marked
-    "Kodr:").
+  - `kodr-tabs` and `kodr-agents` are copies of the shipped `sheet-tabs` and `sheet-side` (its agents list) with
+    small additions (marked "Kodr:").
   - `kodr-pane` is the pane header, with props `{pane, terminal}`.
   - `kodr-chat` is the chat, with props `{terminal}`, opened through `pane.split {mod}`.
   - `kodr-mission` is the side panel.
@@ -95,7 +85,7 @@ Left to right, on a `#1c1d26` canvas with 1px `#131319` dividers and no system t
   - `herdr-browser` is a pane (`pane.split {mod}`, props `{url, key}`) and the layout's `link_handlers` entry for
     localhost links. It starts a headless Edge/Chrome on CDP port 9333 and talks to it over `websocket`; each pane
     is one Chromium window, its tabs the window's pages.
-- **Shipped mods used**: `workspace-chrome`, `spaces`, `files`, `changes`, `workspace-status`.
+- **Shipped mods used**: `sheet-side`, `files`, `changes`, and `agents` for its sort menu.
 - **`herdr` functions**: `panes`, `terminals`, `agents`, `spaces`, `props`, `theme`, `exec`, `hc`, `run`,
   `readTextFile`, `notify`, `nextCommand`, `shared` / `setShared`, `image`.
 - **Commands it runs**: `pane.split`, `pane.zoom`, `pane.focus`, `pane.close`, `terminal.keep`, `agent.focus`,
@@ -116,7 +106,7 @@ Left to right, on a `#1c1d26` canvas with 1px `#131319` dividers and no system t
   hooks. The hooks load only in sessions started as **Claude (Kodr)** or **Claude (Kodr) terminal**, unless you
   install with `--global`.
 - **Re-copy on Herdr updates.** `kodr-tabs` and `kodr-agents` are copies of shipped mods: re-copy them when Herdr
-  updates `tabs` or `agents`, then reapply the "Kodr:" parts.
+  updates `sheet-tabs` or `sheet-side`, then reapply the "Kodr:" parts.
 - **Don't name a mod's state field after a method.** The chat view's state shares `this` with its methods, so a field
   named like one (`reply`) breaks render with "not a function".
 - **Line height** in GPUI is a multiplier when given a bare number: use px (20px in the thread).

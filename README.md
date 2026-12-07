@@ -41,7 +41,7 @@ Windows-only. Bug reports with `herdr-app status` output are welcome.
 
 ## Needs
 
-- Herdr: `herdr-app` and `herdr-core` (`hc`) on your PATH. Built against herdr-app 0.1.16, hc 0.1.21.
+- Herdr: `herdr-app` and `herdr-core` (`hc`) on your PATH. Built against herdr-app 0.1.20, hc 0.1.21.
 - [Claude Code](https://claude.com/claude-code) (`claude` on your PATH) and git.
 - Node 18 or newer (tested on 24).
 - Optional:

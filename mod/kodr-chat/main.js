@@ -815,14 +815,14 @@ export default class KodrChat extends View {
     const over = canFork && (this.hover === `u${i}` || this.hovers);
     // Your message: a bubble on the right, the answer below it on the left (as T3 lays a thread out).
     // Fork sits in the free space left of the bubble, never over your text.
-    return h_flex().id(`uw${i}`).w_full().justify_end().items_center().gap(8).mt(i ? 32 : 8).mb(12)
+    return h_flex().id(`uw${i}`).w_full().justify_end().items_center().gap(8).mt(i ? 22 : 8).mb(6)
       .when(canFork, (el) => el.on_hover((h, cx) => { if (h) this.hover = `u${i}`; else if (this.hover === `u${i}`) this.hover = null; cx.notify(); }))
       .when(over, (el) => el.child(div().id(`fk${i}`).flex_none().px(8).h(24).flex().gap(5).items_center()
         .rounded(4).border_1().border_color(t.border).text_size(ts(12.5)).text_color(t.muted).cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.fork(r, cx))
         .child(svg(icon("fork")).size(12)).child(this.forking ? "Forking…" : "Fork from here")))
       .child(v_flex().id(`u${i}`).min_w(0).max_w(720).px(16) /* min_w(0): shrinks in a narrow pane instead of spilling off its left edge */.py(12).gap(8)
-      .rounded(8).border_1().border_color(t.border).bg(t.surface).text_color(t.foreground)
+      .rounded(12).bg(t.raised).text_color(t.foreground)
       .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(4).border_1().border_color(t.border)))))
       .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, this.marked(keepLines(escapeTags(r.text)), i)).selectable()))
@@ -1277,7 +1277,7 @@ export default class KodrChat extends View {
       .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(8).border_1().border_color(t.border).bg(t.chrome)
         .text_size(ts(13)).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))
-      .child(v_flex().id("composer").rounded(8).border_1().border_color(this.typing ? t.accent : t.border).bg(t.surface).shadow_md()
+      .child(v_flex().id("composer").rounded(12).border_1().border_color(this.typing ? t.accent : t.input).bg(t.raised).shadow_md()
         // Pasted images, before sending: a thumbnail each (a chip while the copy is still being made).
         .when(this.images.length > 0, (el) => el.child(h_flex().px(10).pt(10).gap(8).items_end()
           .children(this.images.map((im, k) => div().id(`pw${k}`).relative()

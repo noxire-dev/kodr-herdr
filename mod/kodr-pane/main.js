@@ -29,6 +29,18 @@ function folder(cwd) {
   return cwd === h ? "~" : cwd.startsWith(h + "/") || cwd.startsWith(h + "\\") ? "~" + cwd.slice(h.length) : cwd;
 }
 
+// herdr's sheet-pane: a program that paints its own background colors the header too, with ink that reads on it.
+function programInk(theme, background) {
+  const rgb = [1, 3, 5].map((i) => parseInt(background.slice(i, i + 2), 16));
+  const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const light = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  const ink = (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? 0 : 255;
+  const mix = (w) => "#" + rgb.map((c) => Math.round(c + (ink - c) * w).toString(16).padStart(2, "0")).join("");
+  const foreground = mix(1);
+  return { ...theme, foreground, muted: foreground, dim: mix(0.78), hover: mix(0.12), border: mix(0.25), selected: mix(0.18),
+    accent: foreground, working: foreground, blocked: foreground, done: foreground };
+}
+
 // Any Claude Code pane can switch: one not started with Kodr's settings is attached on the way.
 
 // The live agent terminal a chat pane shows (labelled when the chat opened).
@@ -241,7 +253,7 @@ export default class KodrPane extends View {
   }
 
   button(t, id, name, onClick) {
-    return div().id(id).p(3).rounded(3).text_color(t.dim)
+    return div().id(id).p(3).rounded(4).text_color(t.dim)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { cx.stop_propagation(); onClick(cx); })
       .child(svg(`mods/kodr-pane/${name}.svg`).size(14));
@@ -249,20 +261,21 @@ export default class KodrPane extends View {
 
   // Terminal | Chat, always visible: the current view is filled, the other is a target.
   switcher(t, pane, chat, onSwitch) {
-    const seg = (id, label, on) => div().id(id).px(8).h(20).flex().items_center().text_size(11.5)
-      .when(on, (el) => el.bg(t.selected).text_color(t.foreground))
+    const seg = (id, label, on) => div().id(id).px(8).h(20).flex().items_center().rounded(5).text_size(11.5)
+      .when(on, (el) => el.bg(t.selected).text_color(t.foreground).font_medium())
       .when(!on, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground)))
       .when(!on && !this.busy, (el) => el.on_click((_e, cx) => { cx.stop_propagation(); onSwitch(cx); }))
       .child(label);
-    return h_flex().flex_none().rounded(3).border_1().border_color(t.border).overflow_hidden()
+    return h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.hover)
       .child(seg(`kp-t-${pane}`, "Terminal", !chat))
       .child(seg(`kp-c-${pane}`, "Chat", chat));
   }
 
   render(cx) {
-    const t = theme();
     const p = this.me();
     if (!p) return div();
+    const background = p.program_background;
+    const t = background ? programInk(theme(), background) : theme();
     const chat = p.mod === CHAT;
     const agent = chat ? agentOf(p.pane) : null;
     const prog = agent?.program ?? p.program;
@@ -270,26 +283,33 @@ export default class KodrPane extends View {
     const key = chat && sdkKey(p);
     const st = key ? this.sdk?.st ?? null : this.goneNow ? null : agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
     const cwd = key ? this.sdk?.cwd : agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
-    const pic = key ? svg("icons/claude.svg").size(14).flex_none().text_color("#d97757") : this.goneNow && !chat ? null : icon(prog, 14, t.dim);
+    const pic = key ? svg("icons/claude.svg").size(14).flex_none().text_color("#d97757") : this.goneNow && !chat ? null : icon(prog, 14, p.focused ? t.foreground : t.dim);
+    const branch = !key && !agent ? p.branch : null;
     const pane = p.pane;
     const swappable = chat ? Boolean(agent) && !this.goneNow : canChat(p, this.ended || this.goneNow); // a chat with no live terminal, or a pane whose Claude ended, has nothing to switch to
-    return h_flex().id(`kp-head-${pane}`).size_full().px(10).gap(8).items_center()
-      .bg(t.chrome).border_b(1).border_color(t.border).text_size(12)
+    return h_flex().id(`kp-head-${pane}`).size_full().px(14).gap(8).items_center()
+      .when(!background, (el) => el.bg(t.background)).text_size(12.5)
       .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
-      .when(Boolean(pic), (el) => el.child(pic))
-      .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
+      .when(Boolean(pic), (el) => el.child(div().flex_none().opacity(p.focused || background ? 1 : 0.6).child(pic)))
+      .child(div().flex_none().truncate().max_w(260).font_medium().text_color(p.focused ? t.foreground : t.muted).child(name))
       // Left, next to the name: the hover buttons on the right never push it around.
       .when(swappable, (el) => el.child(this.switcher(t, pane, chat, (cx) => (chat ? this.toTerminal(pane, cx) : this.toChat(p, cx)))))
-      .when(Boolean(key) && Boolean(this.sdk?.session), (el) => el.child(div().id(`kp-o-${pane}`).px(8).h(20).flex().flex_none().items_center().rounded(3)
-        .border_1().border_color(t.border).text_size(11.5).text_color(t.dim)
-        .when(!this.busy, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); this.toPlainTerminal(key, cx); }))
+      .when(Boolean(key) && Boolean(this.sdk?.session), (el) => el.child(div().id(`kp-o-${pane}`).px(8).h(22).flex().flex_none().items_center().rounded(6)
+        .bg(t.hover).text_size(11.5).text_color(t.muted)
+        .when(!this.busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.selected).text_color(t.foreground)).on_click((_e, cx) => { cx.stop_propagation(); this.toPlainTerminal(key, cx); }))
         .tooltip("Go on in a plain Claude Code terminal, when Claude is idle. The chat closes.")
         .child(this.busy ? "Opening when Claude is idle…" : "Open in terminal")))
-      .child(div().flex_1().truncate().text_color(t.dim).child(folder(cwd)))
+      .when(p.zoomed && !chat, (el) => el.child(h_flex().id(`kp-zoomed-${pane}`).flex_none().h(20).px(7).gap(5).items_center().rounded(6)
+        .bg(t.accent + "24").text_size(11).font_medium().text_color(t.accent).cursor_pointer()
+        .hover((s) => s.bg(t.accent + "38")).tooltip("Show all panes")
+        .on_click((_e, cx) => { cx.stop_propagation(); run("pane.zoom", { pane }); })
+        .child(svg("mods/kodr-pane/unzoom.svg").size(12))
+        .child(`Zoomed · ${panes().filter((o) => o.tab === p.tab).length} panes`)))
+      .child(div().flex_1().truncate().text_color(t.dim).child(branch ? `${folder(cwd)} · ${branch}` : folder(cwd)))
       .when(st === "working", (el) => el.child(svg("mods/kodr-pane/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(3).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
-      .when(st === "done", (el) => el.child(div().size(6).flex_none().rounded(1).bg(t.done)))
+      .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
+      .when(st === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
       .when(this.hovered, (el) => el
         .child(this.button(t, `kp-r-${pane}`, "split-right", () => run("pane.split", { direction: "right", pane })))
         .child(this.button(t, `kp-d-${pane}`, "split-down", () => run("pane.split", { direction: "down", pane })))
