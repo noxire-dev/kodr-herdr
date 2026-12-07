@@ -23,9 +23,9 @@ export function crewRow(r, i, t) {
     .child(div().flex_none().text_size(ts(13.5)).font_medium().text_color(t.foreground).child("Crew"))
     .child(div().flex_1().min_w(0).truncate().text_size(ts(13)).text_color(t.dim).child(label))
     .when(Boolean(label2), (el) => el.child(chip(label2, color)));
-  if (!c || c.down) return box.border_color(t.border).child(head(`goal #${r.goal}`, null, t.dim))
+  if (!c || c.down) return box.border_color(t.input).child(head(`goal #${r.goal}`, null, t.dim))
     .child(line(c ? "yap isn't running, so the crew's progress can't be read. Start it: yap start" : "Reading the crew…"));
-  if (c.gone) return box.border_color(t.border).child(head(`goal #${r.goal}`, null, t.dim)).child(line("This goal is no longer on yap's board."));
+  if (c.gone) return box.border_color(t.input).child(head(`goal #${r.goal}`, null, t.dim)).child(line("This goal is no longer on yap's board."));
   const [label, key] = STATE[c.state] ?? ["", "dim"];
   const color = t[key] ?? t.dim;
   const live = c.state === "planning" || c.state === "running" || c.state === "reporting";
@@ -56,11 +56,11 @@ export function crewRow(r, i, t) {
   return box.border_color(c.state === "needs" ? t.blocked : t.border)
     .child(head(`goal #${c.id}${c.total ? ` · ${c.merged}/${c.total} merged` : ""}`, label, color))
     .child(div().px(12).pb(6).text_size(ts(13.5)).text_color(t.muted).child(c.text))
-    .when(c.tickets.length > 0, (el) => el.child(v_flex().py(4).border_t(1).border_color(t.border).children(tickets)))
-    .when(c.state === "done" && Boolean(c.summary), (el) => el.child(v_flex().px(12).pt(8).pb(10).gap(4).border_t(1).border_color(t.border)
+    .when(c.tickets.length > 0, (el) => el.child(v_flex().py(4).border_t(1).border_color(t.input).children(tickets)))
+    .when(c.state === "done" && Boolean(c.summary), (el) => el.child(v_flex().px(12).pt(8).pb(10).gap(4).border_t(1).border_color(t.input)
       .child(div().text_size(ts(12.5)).text_color(t.dim).child("What the crew did"))
       .child(div().text_size(ts(13.5)).text_color(t.foreground).child(TextView.markdown(`cs${i}`, c.summary).selectable()))))
-    .when(Boolean(foot), (el) => el.child(h_flex().px(12).pt(6).pb(10).gap(8).items_center().border_t(1).border_color(t.border)
+    .when(Boolean(foot), (el) => el.child(h_flex().px(12).pt(6).pb(10).gap(8).items_center().border_t(1).border_color(t.input)
       .when(live, (el) => el.child(div().size(6).flex_none().rounded(3).bg(color).loop("opacity", { from: 0.25, to: 1, period: 1200 })))
       .child(div().flex_1().text_size(ts(13)).text_color(c.state === "needs" ? t.blocked : t.dim).child(TextView.markdown(`cf${i}`, foot)))));
 }

@@ -42,7 +42,7 @@ export function yapRow(view, r, i, t) {
         .on_click((_e, cx) => view.startReply(key, r, cx))
         .child(svg(icon("reply")).size(13)).child(urgent ? "Answer" : `Reply to ${r.from}`))))
     .when(replying, (el) => el.child(h_flex().px(10).pb(10).gap(6).items_center()
-      .child(Input.new(view.answering.input).flex_1().h(28).px(8).rounded(4).border_1().border_color(t.border).bg(t.background).text_size(ts(13.5)))
+      .child(Input.new(view.answering.input).flex_1().h(28).px(8).rounded(4).border_1().border_color(t.input).bg(t.background).text_size(ts(13.5)))
       .child(button(`ys${i}`, "Send", t, "primary", (cx) => view.sendReply(cx), !view.answering.input.value().trim()))
       .child(button(`yc${i}`, "Cancel", t, "plain", (cx) => { view.answering = null; cx.notify(); }))))
     .when(replying && Boolean(view.answering.error), (el) => el.child(div().px(12).pb(8).text_size(ts(12.5)).text_color(t.blocked).child(view.answering.error)));
@@ -61,7 +61,7 @@ export function yapStrip(view, t) {
     claims.length ? `${claims.length} claim${claims.length > 1 ? "s" : ""}` : null,
     waiting ? `${waiting} waiting on an answer` : null,
   ].filter(Boolean);
-  return v_flex().id("yap").mb(6).rounded(8).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
+  return v_flex().id("yap").mb(6).rounded(8).border_1().border_color(t.input).bg(t.chrome).overflow_hidden()
     .child(h_flex().id("yap-head").h(30).px(10).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.yapOpen = !view.yapOpen; cx.notify(); })
       .child(svg(icon("peers")).size(14).text_color(t.dim))
@@ -69,7 +69,7 @@ export function yapStrip(view, t) {
       .child(div().flex_1().min_w(0).truncate().text_size(ts(13)).text_color(t.dim).child(bits.join(" · ")))
       .when(conflicts.length > 0, (el) => el.child(div().flex_none().text_size(ts(12.5)).text_color(t.blocked).child(`${conflicts.length} conflict${conflicts.length > 1 ? "s" : ""}`)))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).text_color(t.dim)))
-    .when(open, (el) => el.child(v_flex().px(10).py(6).gap(2).border_t(1).border_color(t.border)
+    .when(open, (el) => el.child(v_flex().px(10).py(6).gap(2).border_t(1).border_color(t.input)
       .children(peers.map((p, k) => h_flex().id(`yp${k}`).min_h(24).gap(8).items_center().text_size(ts(13.5))
         .child(div().size(6).flex_none().rounded(3).bg(Date.now() - p.at < 120_000 ? t.done : t.dim))
         .child(div().flex_none().text_color(t.foreground).child(`@${p.name}`))

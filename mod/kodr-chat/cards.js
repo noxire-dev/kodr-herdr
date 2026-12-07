@@ -25,10 +25,10 @@ export function button(id, label, t, kind, onClick, disabled = false) {
   return div().id(id).px(10).h(24).flex().items_center().rounded(4).text_size(ts(13))
     // Disabled keeps its kind's look, faded: a waiting Answer still reads as the main button, not as Skip.
     .when(disabled, (el) => el.opacity(0.4).when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground))
-      .when(kind !== "primary", (el) => el.border_1().border_color(t.border).text_color(t.muted)))
+      .when(kind !== "primary", (el) => el.border_1().border_color(t.input).text_color(t.muted)))
     .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => onClick(cx))
       .when(kind === "primary", (el) => el.bg(t.solid).text_color(t.solid_foreground))
-      .when(kind !== "primary", (el) => el.border_1().border_color(t.border).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))))
+      .when(kind !== "primary", (el) => el.border_1().border_color(t.input).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))))
     .child(label);
 }
 
@@ -39,9 +39,9 @@ export function questionCard(view, r, t) {
   const qs = r.detail?.questions ?? [];
   const ready = qs.length > 0 && qs.every((q, i) => (st.sel.get(i)?.size ?? 0) > 0 || (st.other.get(i)?.value().trim() ?? ""));
   return v_flex().id(`q-${r.ask.id}`).my(6).rounded(8).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
-    .children(qs.map((q, qi) => v_flex().id(`qq-${qi}`).px(12).pt(10).pb(8).gap(6).when(qi > 0, (el) => el.border_t(1).border_color(t.border))
+    .children(qs.map((q, qi) => v_flex().id(`qq-${qi}`).px(12).pt(10).pb(8).gap(6).when(qi > 0, (el) => el.border_t(1).border_color(t.input))
       .child(h_flex().gap(8).items_center()
-        .when(Boolean(q.header), (el) => el.child(div().px(6).h(18).flex().items_center().rounded(4).border_1().border_color(t.border).text_size(ts(12)).text_color(t.muted).child(q.header)))
+        .when(Boolean(q.header), (el) => el.child(div().px(6).h(18).flex().items_center().rounded(4).border_1().border_color(t.input).text_size(ts(12)).text_color(t.muted).child(q.header)))
         .child(div().flex_1().text_size(ts(14.5)).text_color(t.foreground).child(q.question))
         .when(Boolean(q.multiSelect), (el) => el.child(div().text_size(ts(12)).text_color(t.dim).child("pick any"))))
       .children((q.options ?? []).map((o, oi) => {
@@ -55,11 +55,11 @@ export function questionCard(view, r, t) {
             .when(Boolean(o.description), (el) => el.child(div().text_size(ts(12.5)).text_color(t.dim).child(o.description))));
       }))
       .child(st.other.has(qi)
-        ? Input.new(st.other.get(qi)).h(28).px(8).rounded(4).border_1().border_color(t.border).bg(t.background).text_size(ts(13.5))
-        : div().id(`qx-${qi}`).h(28).px(8).flex().items_center().rounded(4).border_1().border_color(t.border).bg(t.background)
+        ? Input.new(st.other.get(qi)).h(28).px(8).rounded(4).border_1().border_color(t.input).bg(t.background).text_size(ts(13.5))
+        : div().id(`qx-${qi}`).h(28).px(8).flex().items_center().rounded(4).border_1().border_color(t.input).bg(t.background)
             .text_size(ts(13.5)).text_color(t.dim).cursor_text().hover((s) => s.border_color(t.muted))
             .on_click((_e, cx) => view.otherAnswer(r.ask.id, qi, cx)).child("Something else…"))))
-    .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.border)
+    .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.input)
       .child(button(`qa-${r.ask.id}`, "Answer", t, "primary", (cx) => view.answerQuestions(r, cx), !ready))
       .child(button(`qd-${r.ask.id}`, "Skip", t, "plain", (cx) => view.answer(r.ask.id, { behavior: "deny", message: "The person skipped the question." }, cx)))
       .child(div().flex_1())
@@ -69,12 +69,12 @@ export function questionCard(view, r, t) {
 // Claude's plan, to approve or send back. "Keep planning" sends the message box as feedback.
 export function planCard(view, r, t) {
   return v_flex().id(`p-${r.ask.id}`).my(6).rounded(8).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
-    .child(h_flex().px(12).py(8).gap(8).items_center().border_b(1).border_color(t.border)
+    .child(h_flex().px(12).py(8).gap(8).items_center().border_b(1).border_color(t.input)
       .child(svg(icon("list")).size(14).text_color(t.muted))
       .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child("Claude's plan")))
     .child(div().id(`pm-${r.ask.id}`).px(14).py(10).max_h(420).overflow_y_scrollbar().text_color(t.foreground)
       .child(TextView.markdown(`plan-${r.ask.id}`, r.detail?.plan || "(no plan text)").selectable()))
-    .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.border)
+    .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.input)
       .child(button(`pa-${r.ask.id}`, "Approve plan", t, "primary", (cx) => view.answer(r.ask.id, { behavior: "allow" }, cx)))
       .child(button(`pk-${r.ask.id}`, "Keep planning", t, "plain", (cx) => view.keepPlanning(r.ask.id, cx)))
       .child(div().flex_1())
@@ -88,7 +88,7 @@ export function todosPanel(view, todos, t) {
   const done = todos.filter((x) => x.status === "completed").length;
   const now = todos.find((x) => x.status === "in_progress");
   const open = view.todosOpen;
-  return v_flex().id("todos").mb(6).rounded(8).border_1().border_color(t.border).bg(t.chrome).overflow_hidden()
+  return v_flex().id("todos").mb(6).rounded(8).border_1().border_color(t.input).bg(t.chrome).overflow_hidden()
     .child(h_flex().id("todos-head").h(30).px(10).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { view.todosOpen = !view.todosOpen; cx.notify(); })
       .child(svg(icon("list")).size(13).text_color(t.dim))
@@ -96,7 +96,7 @@ export function todosPanel(view, todos, t) {
       .child(div().flex_1().min_w(0).truncate().text_size(ts(13)).text_color(done === todos.length ? t.dim : t.foreground)
         .child(now ? now.activeForm ?? now.content : done === todos.length ? "All done" : ""))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).text_color(t.dim)))
-    .when(open, (el) => el.child(v_flex().px(10).pb(8).gap(2).border_t(1).border_color(t.border).pt(6)
+    .when(open, (el) => el.child(v_flex().px(10).pb(8).gap(2).border_t(1).border_color(t.input).pt(6)
       .children(todos.map((x, i) => {
         const [mark, color] = TODO[x.status] ?? TODO.pending;
         return h_flex().id(`td${i}`).min_h(22).gap(8).items_center()
