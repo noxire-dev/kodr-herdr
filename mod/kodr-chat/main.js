@@ -1,4 +1,4 @@
-// Chat view of a Claude Code terminal started with Kodr's settings, laid out like Zed's agent panel.
+// Chat view of a Claude Code terminal started with Kodr's settings, laid out as a flight log (numbered entries, steps on a rail, a receipt per turn).
 // Rows come from the session's transcript (feed/kodr-feed.mjs); messages, slash commands and keys
 // go to the terminal with hc, so the terminal and the chat are two views of one session.
 // Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
@@ -43,6 +43,12 @@ const BROWSER_VERB = { navigate: "Open", click: "Click", type: "Type into", poin
 const NOTIFY_LEVELS = [["all", "All"], ["needs", "Needs me"], ["off", "Off"]];
 const MAX_W = 960;
 const FADE_MS = 220;
+// The flight log: every turn hangs off a gutter (T3 · 14:05) at the left, its steps are dots on a rail.
+const GUTTER = 68;
+const STEP_VERB = { Read: "read", Write: "write", Edit: "edit", MultiEdit: "edit", NotebookEdit: "edit", Bash: "run", PowerShell: "run",
+  Grep: "grep", Glob: "find", WebFetch: "fetch", WebSearch: "search", Task: "agent", Agent: "agent", TodoWrite: "plan",
+  TaskCreate: "task", TaskUpdate: "task", TaskList: "tasks", Skill: "skill", AskUserQuestion: "ask", ExitPlanMode: "plan", ToolSearch: "load" };
+const clock = (at) => { const d = new Date(at ?? NaN); return Number.isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
 // "claude-haiku-5-5" → "Haiku 5.5"
 // Tools whose object is a path, a pattern or a command: drawn in the code font.
@@ -119,7 +125,7 @@ export default class KodrChat extends View {
       cx.bind_keys([["up", "kodr_menu_up"], ["down", "kodr_menu_down"], ["tab", "kodr_menu_pick"], ["escape", "kodr_menu_close"]]
         .map(([keystroke, action]) => ({ keystroke, action, context: "KodrMenu > Input" })));
     } catch {}
-    this.input = TextareaState.new({ placeholder: "Message Claude — / commands, $ skills, @ files" });
+    this.input = TextareaState.new({ placeholder: "ask Claude · / command · $ skill · @ file" });
     this.input.set_auto_grow(2, 10);
     this.input.on("change", (_e, cx) => this.changed(cx));
     this.mods = {};
@@ -815,21 +821,22 @@ export default class KodrChat extends View {
   user(r, i, t, pending) {
     const canFork = !pending && Boolean(r.uuid) && i !== this.firstUser && this.forkOn();
     const over = canFork && (this.hover === `u${i}` || this.hovers);
-    // Your message: a bubble on the right, the answer below it on the left (as T3 lays a thread out).
-    // Fork sits in the free space left of the bubble, never over your text.
-    // Your message, as Zed's agent panel draws it: a full-width box; Fork sits in its top-right corner on hover.
-    return div().id(`uw${i}`).w_full().relative().mt(i ? 20 : 8).mb(4)
+    // Your message opens a log entry: its number and time in the gutter, then a "›" prompt line in the bright ink.
+    const mono = codeFont(), n = pending ? (this.userCount ?? 0) + 1 : this.userNo?.get(i);
+    return h_flex().id(`uw${i}`).w_full().relative().items_start().mt(i ? 26 : 10).mb(6)
       .when(canFork, (el) => el.on_hover((h, cx) => { if (h) this.hover = `u${i}`; else if (this.hover === `u${i}`) this.hover = null; cx.notify(); }))
-      .child(v_flex().id(`u${i}`).w_full().min_w(0).px(14).py(10).gap(8)
-      .rounded(6).border_1().border_color(t.input).bg(t.chrome).text_color(t.foreground)
+      .child(v_flex().w(GUTTER - 14).mr(14).flex_none().items_end().pt(3).font_family(mono).text_size(ts(11)).line_height(`${Math.round(15 * zoom())}px`).text_color(t.dim)
+        .child(n ? `T${n}` : "").child(pending ? "" : clock(r.at)))
+      .child(div().flex_none().pr(10).font_family(mono).font_weight(600).text_color(t.accent).child("›"))
+      .child(v_flex().id(`u${i}`).flex_1().min_w(0).gap(8).text_size(ts(15)).font_weight(500).text_color(t.ansi15 ?? t.foreground)
       .when(Boolean(r.images?.length), (el) => el.child(h_flex().gap(6).children(r.images.map((p, k) =>
         image(p).id(`ui${i}-${k}`).h(96).max_w(240).rounded(4).border_1().border_color(t.input)))))
       .when(Boolean(r.text), (el) => el.child(TextView.markdown(`um${i}`, this.marked(keepLines(escapeTags(r.text)), i)).selectable()))
       // What a ! command or a slash command printed (the terminal's ⎿ lines).
-      .when(Boolean(r.out), (el) => el.child(TextView.markdown(`uo${i}`, "```\n" + r.out + "\n```").selectable()))
-      .when(Boolean(pending), (el) => el.child(div().text_size(ts(12.5)).text_color(t.dim)
-        .child(pending.queued ? "Queued. Claude reads it after its current step." : "Sending…"))))
-      .when(over, (el) => el.child(div().id(`fk${i}`).absolute().top(6).right(6).px(8).h(24).flex().gap(5).items_center()
+      .when(Boolean(r.out), (el) => el.child(div().font_weight(400).text_size(ts(13)).child(TextView.markdown(`uo${i}`, "```\n" + r.out + "\n```").selectable())))
+      .when(Boolean(pending), (el) => el.child(div().font_family(mono).font_weight(400).text_size(ts(11.5)).text_color(t.dim)
+        .child(pending.queued ? "queued · Claude reads it after its current step" : "sending…"))))
+      .when(over, (el) => el.child(div().id(`fk${i}`).absolute().top(0).right(0).px(8).h(22).flex().gap(5).items_center()
         .rounded(4).border_1().border_color(t.input).bg(t.background).text_size(ts(12.5)).text_color(t.muted).cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.fork(r, cx))
         .child(svg(icon("fork")).size(12)).child(this.forking ? "Forking…" : "Fork from here")));
@@ -873,8 +880,8 @@ export default class KodrChat extends View {
 
   // A tool's open body: its change, the agent's brief, or its output.
   body(r, t, mono) {
-    const card = v_flex().ml(26).mb(6).rounded(6).border_1().border_color(t.input).overflow_hidden();
-    if (r.diff) return card.child(div().px(10).py(6).bg(t.chrome).border_b(1).border_color(t.input).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary))
+    const card = v_flex().mt(2).mb(8).max_w(760).rounded(6).border_1().border_color(t.input).overflow_hidden();
+    if (r.diff) return card.child(div().px(10).py(4).bg(t.chrome).border_b(1).border_color(t.input).font_family(mono).text_size(ts(11.5)).text_color(t.dim).child(r.summary))
       .child(diffView(r.diff, t, mono))
       .when(r.state === "error" && Boolean(r.output), (el) => el.child(div().px(10).py(8).border_t(1).border_color(t.input).font_family(mono).text_size(ts(13)).text_color(t.blocked).child(r.output)));
     if (r.name === "ExitPlanMode" && r.detail?.plan) return card.child(div().px(14).py(10).child(TextView.markdown(`pl-${r.id}`, r.detail.plan).selectable()));
@@ -887,7 +894,7 @@ export default class KodrChat extends View {
   }
 
   permissionCard(r, t, mono) {
-    return v_flex().ml(26).my(6).rounded(6).border_1().border_color(t.blocked).bg(t.chrome).shadow_sm().overflow_hidden()
+    return v_flex().my(6).max_w(760).rounded(6).border_1().border_color(t.blocked).bg(t.chrome).shadow_sm().overflow_hidden()
       .child(h_flex().px(12).py(9).gap(8).items_center()
         .child(svg(icon("shield")).size(14).flex_none().text_color(t.blocked))
         .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`)))
@@ -908,49 +915,60 @@ export default class KodrChat extends View {
     return div().text_size(ts(12.5)).text_color(t.dim).child("or answer in the terminal");
   }
 
+  // One row on the rail: a dot on the line (its state), the verb, the object, and what came of it at the right.
+  // dot: "ok" | "live" | "bad" | "ask" | "hollow".
+  step(id, t, { dot = "ok", verb, object, right, rightColor, code = true, italic = false, open, mark, onClick }) {
+    const mono = codeFont();
+    const tone = { ok: t.dim, live: t.working, bad: t.blocked, ask: t.blocked, hollow: t.dim }[dot];
+    const pip = div().absolute().left(-26).top(9).size(7).rounded_full().border_1().border_color(tone)
+      .bg(dot === "hollow" ? t.background : tone)
+      .when(dot === "live" || dot === "ask", (el) => el.loop("opacity", { from: 0.25, to: 1, period: 1200 }));
+    return h_flex().id(id).relative().h(26).gap(10).items_center().pr(4).rounded(4).cursor_pointer()
+      .font_family(mono).text_size(ts(12.5))
+      // A find hit tints the line; the current one gets an outline too.
+      .when(Boolean(mark), (el) => el.bg(MARK.hit)).when(mark === MARK.current, (el) => el.border_1().border_color(MARK.current))
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => onClick(cx))
+      .child(pip)
+      .child(div().w(52).flex_none().text_color(dot === "live" ? t.working : t.foreground).child(verb))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).when(!code, (el) => el.font_family(chatFont() ?? "sans-serif").text_size(ts(13)))
+        .when(italic, (el) => el.italic()).child(object ?? ""))
+      .when(Boolean(right), (el) => el.child(div().flex_none().text_size(ts(11)).text_color(rightColor ?? t.dim).child(right)))
+      .when(open != null, (el) => el.child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(t.dim)));
+  }
+
   tool(r, t) {
     const asking = r.ask?.state === "pending";
     const mark = this.markIn(r._i);
-    const open = this.open.has(r.id) || (mark === MARK.current && !findRe(this.findQ).test(r.summary ?? ""));
+    // An edit shows its diff until you fold it; anything else opens on a click.
+    const open = (r.diff ? !this.shut.has(r.id) : this.open.has(r.id)) || this.unfolded || (mark === MARK.current && !findRe(this.findQ).test(r.summary ?? ""));
     const mono = codeFont();
-    const [verb, object] = this.label(r);
-    const state = asking ? ["Needs you", t.blocked] : r.state === "running" ? ["Running", t.working]
-      : r.state === "error" && !r.ask?.declined ? ["Failed", t.blocked]
-      : r.state === "stopped" && !r.ask ? ["Stopped", t.dim] : null;
+    const [, object] = this.label(r);
+    const b = BROWSER_TOOL.exec(r.name ?? "");
+    const verb = b ? (BROWSER_VERB[b[1]] ?? b[1]).split(" ")[0].toLowerCase() : STEP_VERB[r.name] ?? (r.name ?? "tool").replace(/^mcp__[^_]+__/, "").toLowerCase().slice(0, 8);
+    const adds = r.diff?.filter((l) => l.startsWith("+")).length ?? 0, dels = r.diff?.filter((l) => l.startsWith("-")).length ?? 0;
     const note = r.ask?.state === "done" ? r.ask : null;
+    const failed = r.state === "error" && !r.ask?.declined;
+    const [right, rightColor] = asking ? ["needs you", t.blocked] : r.state === "running" ? ["running", t.working] : failed ? ["failed", t.blocked]
+      : r.state === "stopped" && !r.ask ? ["stopped", t.dim] : note ? [note.note, note.declined ? t.blocked : t.dim]
+      : r.diff ? [[adds && `+${adds}`, dels && `−${dels}`].filter(Boolean).join(" "), t.dim] : [null];
     const special = asking && (r.name === "AskUserQuestion" || r.name === "ExitPlanMode");
+    const text = asking ? "" : /\n/.test(object ?? "") ? `${object.split("\n")[0].trimEnd()} …` : object;
     return v_flex().id(`tool-${r.id}`)
-      .child(h_flex().id(`tl-${r.id}`).h(28).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(ts(13.5))
-        // A hit tints the line (the solid current colour hides its text); the current one gets an outline too.
-        .when(Boolean(mark), (el) => el.bg(MARK.hit)).when(mark === MARK.current, (el) => el.border_1().border_color(MARK.current)).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(r.id, cx))
-        .child(svg(icon(TOOL_ICON[r.name] ?? "tool")).size(14).flex_none().text_color(t.dim))
-        .child(div().flex_none().text_color(t.muted).child(verb))
-        // The object, unless a card below says it again; paths, patterns and commands as a code chip (Zed's file labels).
-        .child(h_flex().flex_1().min_w(0).child(asking || !object ? div()
-          : div().min_w(0).truncate().text_color(t.dim)
-            .when(CODE_OBJECT.has(r.name), (el) => el.font_family(mono).text_size(ts(12.5)).px(6).rounded(4).bg(t.chrome).border_1().border_color(t.input).text_color(t.muted))
-            .child(/\n/.test(object) ? `${object.split("\n")[0].trimEnd()} …` : object)))
-        .when(Boolean(note), (el) => el.child(div().flex_none().text_size(ts(12.5)).text_color(note.declined ? t.blocked : t.dim).child(note.note)))
-        .when(Boolean(state), (el) => el.child(div().flex_none().text_size(ts(12.5)).text_color(state[1]).child(state[0])))
-        .when(!state && !note && r.state === "ok", (el) => el.child(svg(icon("check")).size(13).flex_none().text_color(t.dim)))
-        .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
+      .child(this.step(`tl-${r.id}`, t, { dot: asking ? "ask" : r.state === "running" ? "live" : failed ? "bad" : "ok", verb, object: text, right, rightColor,
+        code: CODE_OBJECT.has(r.name) || Boolean(b), open, mark: this.markIn(r._i), onClick: (cx) => this.toggle(r.id, cx, Boolean(r.diff)) }))
       .when(open && !special, (el) => el.child(this.body(r, t, mono)))
-      .when(special && r.name === "AskUserQuestion", (el) => el.child(div().ml(26).child(questionCard(this, r, t))))
-      .when(special && r.name === "ExitPlanMode", (el) => el.child(div().ml(26).child(planCard(this, r, t))))
+      .when(special && r.name === "AskUserQuestion", (el) => el.child(div().max_w(760).child(questionCard(this, r, t))))
+      .when(special && r.name === "ExitPlanMode", (el) => el.child(div().max_w(760).child(planCard(this, r, t))))
       .when(asking && !special, (el) => el.child(this.permissionCard(r, t, mono)));
   }
 
-  // Three or more finished tools in a row fold into one line; a tool still running or asking stays out.
   // Claude's thinking, as the terminal shows it: one muted line, the whole of it on a click.
   thought(r, t) {
     const key = `th${r._i}`, open = this.open.has(key) || this.curRow() === r._i;
     return v_flex().id(key)
-      .child(h_flex().id(`${key}h`).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(ts(13.5))
-        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
-        .child(svg(icon("sparkle")).size(14).flex_none().text_color(t.dim))
-        .child(div().flex_1().min_w(0).truncate().italic().text_color(t.muted).child(open ? "Thinking" : r.text.replace(/\s+/g, " ")))
-        .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim)))
-      .when(open, (el) => el.child(div().ml(26).mb(6).text_size(ts(13.5)).text_color(t.muted).child(TextView.markdown(`${key}m`, this.marked(r.text, r._i)).selectable())));
+      .child(this.step(`${key}h`, t, { dot: "hollow", verb: "think", object: open ? "" : r.text.replace(/\s+/g, " "), code: false, italic: true, open,
+        onClick: (cx) => this.toggle(key, cx) }))
+      .when(open, (el) => el.child(div().mb(6).max_w(760).text_size(ts(13.5)).text_color(t.muted).child(TextView.markdown(`${key}m`, this.marked(r.text, r._i)).selectable())));
   }
 
   // Tool calls and the thinking between them. Three or more finished calls fold into one line; a call
@@ -966,58 +984,68 @@ export default class KodrChat extends View {
     const key = `g-${calls(group)[0].id}`, open = this.unfolded || this.open.has(key);
     const failed = group.filter((r) => r.state === "error" && !r.ask?.declined).length;
     const edits = group.filter((r) => r.diff).length;
-    const fold = h_flex().id(key).h(30).gap(8).items_center().px(4).rounded(4).cursor_pointer().text_size(ts(13.5))
-      .text_color(t.dim).hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
-      .child(svg(icon("tool")).size(14).flex_none())
-      .child(div().flex_1().child(`${calls(group).length} tool calls${edits ? ` · ${edits} edit${edits > 1 ? "s" : ""}` : ""}`))
-      .when(failed > 0, (el) => el.child(div().text_size(ts(12.5)).text_color(t.blocked).child(`${failed} failed`)))
-      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
+    const names = [...new Set(calls(group).map((r) => STEP_VERB[r.name] ?? "tool"))].slice(0, 4).join(", ");
+    const fold = this.step(key, t, { dot: failed ? "bad" : "hollow", verb: `×${calls(group).length}`, object: names + (edits ? ` · ${edits} edit${edits > 1 ? "s" : ""}` : ""),
+      right: failed ? `${failed} failed` : null, rightColor: t.blocked, open, onClick: (cx) => this.toggle(key, cx) });
     return open ? v_flex().child(fold).child(list()) : fold;
   }
 
-  // carded: the files card above already says what changed and links the review.
-  // The turn's footer: its time (unless the Worked line says it), what it changed, checks, Review →; Copy and Quote on
-  // hover. The checkpoint sha stays out: Review → is the way to it.
-  end(r, i, t, said, carded = false, timed = false, hot = false) {
-    const stat = carded ? "" : (r.stat || "")
-      .replace(/(\d+) files? changed/, (_m, n) => `${n} file${n === "1" ? "" : "s"}`)
-      .replace(/, (\d+) insertions?\(\+\)/, " +$1").replace(/, (\d+) deletions?\(-\)/, " −$1");
+  // The turn's receipt: one stamped strip of what it cost and what it changed (time, calls, files, checkpoint, checks),
+  // with Review →; the files segment opens the list. Copy and Quote join it on hover.
+  receipt(item, t, ms, said, hot) {
+    const r = item.end ?? {}, i = r._i ?? `x${item.at}`, mono = codeFont();
+    const st = !item.files.length ? /(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/.exec(r.stat ?? "") : null;
+    const count = st ? Number(st[1]) : item.files.length;
+    const add = st ? Number(st[2] ?? 0) : item.files.reduce((n, f) => n + f.add, 0), del = st ? Number(st[3] ?? 0) : item.files.reduce((n, f) => n + f.del, 0);
+    const secs = Math.round((ms ?? 0) / 1000), time = ms == null ? null : secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`;
     const checks = { running: ["checks running", t.working], pass: ["checks pass", t.done], fail: ["checks failed", t.blocked] }[r.checks];
-    const parts = [r.ms != null && !timed ? `${(r.ms / 1000).toFixed(1)}s` : null, stat].filter(Boolean);
-    if (!parts.length && !checks && !said) return div().id(`e${i}`).h(10);
-    const act = (id, label, glyph, onClick) => div().id(id).px(6).h(18).flex().gap(4).items_center().rounded(4).cursor_pointer()
-      .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => onClick(cx))
-      .when(Boolean(glyph), (el) => el.child(svg(icon(glyph)).size(12))).child(label);
-    const copied = this.copied === `cr${i}`;
-    return h_flex().id(`e${i}`).h(26).mt(6).gap(6).items_center().text_size(ts(12.5)).text_color(t.dim)
-      .when(parts.length > 0, (el) => el.child(parts.join(" · ")))
-      .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(parts.length ? `· ${checks[0]}` : checks[0])))
-      .when(Boolean(r.checkpoint) && !carded, (el) => el.child(div().id(`rv${i}`).ml(4).px(6).h(18).flex().items_center().rounded(4).cursor_pointer()
-        .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.openReview()).child("Review →")))
-      .when(Boolean(said) && (hot || this.hovers || copied), (el) => el.child(div().flex_1())
-        .child(act(`cr${i}`, copied ? "Copied" : "Copy", copied ? "check" : "copy", (cx) => this.copy(`cr${i}`, said.text, cx)))
-        .child(act(`qt${i}`, "Quote", null, (cx) => this.quote(said.text, cx))));
+    const listKey = `fc${item.at}`, copied = this.copied === `cr${i}`;
+    const seg = (id, onClick) => h_flex().id(id).h(24).px(10).gap(6).items_center().border_r(1).border_color(t.input)
+      .when(Boolean(onClick), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => onClick(cx)));
+    const segs = [
+      time && seg(`rt${i}`).text_color(t.foreground).child(time),
+      item.stats.tools > 0 && seg(`rc${i}`).child(`${item.stats.tools} call${item.stats.tools === 1 ? "" : "s"}`),
+      count > 0 && seg(`rf${i}`, item.files.length ? (cx) => this.toggle(listKey, cx) : null)
+        .child(`${count} file${count === 1 ? "" : "s"}`)
+        .when(add > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${add}`))).when(del > 0, (el) => el.child(div().text_color(t.ansi1).child(`−${del}`))),
+      r.checkpoint && seg(`rk${i}`).child(`ckpt ${String(r.checkpoint).slice(0, 7)}`),
+      checks && seg(`rx${i}`).text_color(checks[1]).child(checks[0]),
+      r.checkpoint && seg(`rv${i}`, () => this.openReview()).text_color(t.foreground).child("Review →"),
+      said && (hot || this.hovers || copied) && seg(`cr${i}`, (cx) => this.copy(`cr${i}`, said.text, cx)).child(copied ? "copied" : "copy"),
+      said && (hot || this.hovers) && seg(`qt${i}`, (cx) => this.quote(said.text, cx)).child("quote"),
+    ].filter(Boolean);
+    if (!segs.length) return div().id(`e${i}`).h(8);
+    // The last segment has no divider after it: the strip's own border closes it.
+    return v_flex().id(`e${i}`).mt(8)
+      .child(h_flex().child(h_flex().flex_none().rounded(6).border_1().border_color(t.input).overflow_hidden()
+        .font_family(mono).text_size(ts(11.5)).text_color(t.dim).children(segs)))
+      .when(this.open.has(listKey) && item.files.length > 0, (el) => el.child(div().max_w(760).child(this.filesCard(item, t))));
   }
 
-  // What the terminal shows right now while Claude works: its spinner line ("Architecting… (1m 1s · ↓ 5k tokens)")
-  // and the block it is on, from the feed's read of the screen. Falls back to the turn's latest step.
+  // While Claude works: a pulsing dot with the terminal's spinner line ("Architecting… (1m 1s · ↓ 5k tokens)"), and under
+  // it the block it is on, from the feed's read of the screen, falling back to the turn's latest step.
   // open: the steps are drawn above it, so only the spinner line.
-  liveBlock(t, last, open = false) {
+  // The rail a turn's steps hang on: a hairline at the gutter's edge, each step a dot on it.
+  rail(t, ...children) {
+    return v_flex().ml(4).pl(22).border_l(1).border_color(t.input).children(children.filter(Boolean));
+  }
+
+  liveRow(t, last, open = false) {
     const live = this.view?.live, mono = codeFont();
     const [verb, object] = last?.kind === "tool" ? this.label(last) : [null, null];
-    // A chat-only session streams the reply: drawn as it arrives, above the spinner line.
-    const partial = this.view?.sdk?.partial;
-    const now = partial ? "" : open ? "" : live?.now || (last?.kind === "tool" ? `${verb} ${object ?? ""}` : last?.text?.replace(/\s+/g, " ") ?? "");
-    const block = this.liveLine(t, live, now, mono);
-    return partial ? v_flex().id("live-wrap").child(div().pt(4).child(this.reply({ text: partial }, "partial", t))).child(block) : block;
+    const now = this.view?.sdk?.partial || open ? "" : live?.now || (last?.kind === "tool" ? `${verb} ${object ?? ""}` : last?.text?.replace(/\s+/g, " ") ?? "");
+    return v_flex().id("live")
+      .child(this.step("live-step", t, { dot: "live", verb: "work", object: live?.spin ?? "Working", onClick: () => {} }))
+      .when(Boolean(now), (el) => el.child(div().pl(62).pb(4).max_h(54).overflow_hidden().font_family(mono).text_size(ts(12)).text_color(t.dim).child(now)));
   }
 
-  liveLine(t, live, now, mono) {
-    return v_flex().id("live").ml(4).mt(2).mb(4).pl(12).gap(3).border_l(2).border_color(t.working)
-      .child(h_flex().gap(8).items_center()
-        .child(div().w(7).h(13).flex_none().bg(t.working).loop("opacity", { from: 0.15, to: 1, period: 1060 }))
-        .child(div().flex_1().min_w(0).truncate().font_family(mono).text_size(ts(12.5)).text_color(t.muted).child(live?.spin ?? "Working")))
-      .when(Boolean(now), (el) => el.child(div().max_h(54).overflow_hidden().font_family(mono).text_size(ts(12.5)).text_color(t.dim).child(now)));
+  // A chat-only session streams the reply: drawn as it arrives, ending on a blinking block caret.
+  partialView(t) {
+    const partial = this.view?.sdk?.partial;
+    if (!partial) return null;
+    return v_flex().id("live-wrap").pt(8).max_w(720)
+      .child(this.reply({ text: partial }, "partial", t))
+      .child(div().w(7).h(15).mt(-4).bg(t.working).loop("opacity", { from: 0.1, to: 1, period: 1060 }));
   }
 
   // The work inside a turn, as before the fold: narration, thinking and tool calls, three or more finished calls folded.
@@ -1025,14 +1053,13 @@ export default class KodrChat extends View {
     const out = [];
     for (let k = 0; k < rows.length; k++) {
       const r = rows[k];
-      if (r.kind === "text") out.push(div().id(`n${r._i}`).py(3).text_size(ts(13.5)).text_color(t.muted).child(this.reply(r, r._i, t)));
+      if (r.kind === "text") out.push(div().id(`n${r._i}`).py(2).max_w(720).text_size(ts(13.5)).text_color(t.muted).child(this.reply(r, r._i, t)));
       // A background task ended ("Background command … completed"), where the terminal says so.
-      else if (r.kind === "event") out.push(h_flex().id(`n${r._i}`).min_h(26).px(4).gap(8).items_center().text_size(ts(13)).text_color(t.dim)
-        .child(svg(icon("check")).size(13).flex_none()).child(div().flex_1().min_w(0).child(r.text)));
+      else if (r.kind === "event") out.push(this.step(`n${r._i}`, t, { verb: "done", object: r.text, code: false, onClick: () => {} }));
       else if (r.kind === "tool" || r.kind === "thinking") {
         const group = [r];
         while (rows[k + 1]?.kind === "tool" || rows[k + 1]?.kind === "thinking") group.push(rows[++k]);
-        out.push(div().id(`g${r._i}`).py(1).child(this.tools(group, t, tail && k === rows.length - 1)));
+        out.push(div().id(`g${r._i}`).child(this.tools(group, t, tail && k === rows.length - 1)));
       }
     }
     return v_flex().children(out);
@@ -1119,28 +1146,25 @@ export default class KodrChat extends View {
     const ms = live ? (Number.isFinite(started) ? Date.now() - started : null) : item.end?.ms;
     const busy = item.work.length > 0 || live;
     const inFold = new Set(item.work.map((r) => r._i)), hidden = this.findList.filter((h) => inFold.has(h.i)).length;
-    const header = h_flex().id(key).h(32).gap(6).items_center().rounded(4).cursor_pointer().text_size(ts(13.5)).text_color(t.dim)
-      .hover((s) => s.text_color(t.muted)).on_click((_e, cx) => this.toggle(key, cx, live))
-      // Folded over find hits: tinted, so a hit hidden inside still shows where it is.
-      .child(div().child(summary(item, ms, live)))
-      .when(!open && hidden > 0, (el) => el.child(div().px(6).rounded(4).bg(MARK.hit).text_color(t.foreground).child(`${hidden} match${hidden === 1 ? "" : "es"}`)))
-      .when(item.stats.failed > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${item.stats.failed} failed`)))
-      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12).flex_none());
+    // The rail's first row is the turn's log line ("Worked for 44s · 4 tool calls"); a click folds or opens the steps.
+    const header = this.step(key, t, { dot: live ? "live" : item.stats.failed ? "bad" : "hollow", verb: live ? "live" : "log", object: summary(item, ms, live), code: false,
+      right: !open && hidden > 0 ? `${hidden} match${hidden === 1 ? "" : "es"}` : item.stats.failed > 0 ? `${item.stats.failed} failed` : null,
+      rightColor: !open && hidden > 0 ? t.foreground : t.blocked, open, onClick: (cx) => this.toggle(key, cx, live) });
     const answer = item.answer, pics = this.pictures(item, t), web = this.browserStrip(item, t);
-    const carded = item.files.length > 0 || /\d+ files? changed/.test(item.end?.stat ?? "");
-    return v_flex().id(`turn${item.at}`).pt(6)
+    // Everything after your message sits right of the gutter, under the "›".
+    return v_flex().id(`turn${item.at}`).pl(GUTTER + 4)
       .on_hover((h, cx) => { if (h) this.hover = key; else if (this.hover === key) this.hover = null; cx.notify(); })
-      .when(busy, (el) => el.child(header))
-      .when(open && item.work.length > 0, (el) => el.child(div().ml(2).pl(10).border_l(1).border_color(t.input).child(this.work(item.work, t, live))))
-      .when(!open && item.asks.length > 0, (el) => el.child(v_flex().children(item.asks.map((r) => this.tool(r, t)))))
-      .when(Boolean(said), (el) => el.child(div().pt(2).pb(4).text_color(t.muted).child(this.reply(said, said._i, t))))
-      .children(notes.map((r) => div().id(`nt${r._i}`).pt(4).pb(4).child(this.reply(r, r._i, t))))
+      .when(busy, (el) => el.child(this.rail(t, header,
+        open && item.work.length > 0 ? this.work(item.work, t, live) : null,
+        !open && item.asks.length > 0 ? v_flex().children(item.asks.map((r) => this.tool(r, t))) : null,
+        live ? this.liveRow(t, item.work.at(-1), open) : null)))
+      .when(Boolean(said), (el) => el.child(div().pt(4).max_w(720).text_color(t.muted).child(this.reply(said, said._i, t))))
+      .children(notes.map((r) => div().id(`nt${r._i}`).pt(4).max_w(720).child(this.reply(r, r._i, t))))
       .when(Boolean(pics), (el) => el.child(pics))
       .when(Boolean(web), (el) => el.child(web))
-      .when(live, (el) => el.child(this.liveBlock(t, item.work.at(-1), open)))
-      .when(Boolean(answer), (el) => el.child(div().pt(10).opacity(answer._i >= this.newFrom ? this.fade() : 1).child(this.reply(answer, answer._i, t))))
-      .when(!live && carded, (el) => el.child(this.filesCard(item, t)))
-      .when(Boolean(item.end), (el) => el.child(this.end(item.end, item.end._i, t, answer, carded, busy && ms != null, this.hover === key)));
+      .when(live, (el) => el.child(this.partialView(t) ?? div()))
+      .when(Boolean(answer), (el) => el.child(div().pt(6).max_w(720).opacity(answer._i >= this.newFrom ? this.fade() : 1).child(this.reply(answer, answer._i, t))))
+      .when(!live && (Boolean(item.end) || item.files.length > 0), (el) => el.child(this.receipt(item, t, ms, answer, this.hover === key)));
   }
 
   // [key, element, fresh] per item; the key is the item's first row, so it keeps its place as rows arrive,
@@ -1148,6 +1172,10 @@ export default class KodrChat extends View {
   rows(rows, t) {
     this.rowsCache = rows;
     this.firstUser = rows.findIndex((r) => r.kind === "user");
+    // Entry numbers for the gutter: T1, T2… in the order you wrote them.
+    this.userNo = new Map();
+    rows.forEach((r, i) => { if (r.kind === "user") this.userNo.set(i, this.userNo.size + 1); });
+    this.userCount = this.userNo.size;
     // A message sent (not queued) and not in the transcript yet: the last turn there is over, its last text an answer.
     const working = this.status() === "working" && !this.pending.some((p) => !p.queued), items = turns(rows, working);
     const lastTurn = items.map((x) => x.kind).lastIndexOf("turn");
@@ -1253,17 +1281,16 @@ export default class KodrChat extends View {
   // What Enter does while Claude works: Queue or Steer (remembered; Ctrl+Enter does the other).
   enterSwitch(t) {
     const steer = this.steersByDefault();
-    const seg = (id, label, on, value) => div().id(id).px(8).h(20).flex().items_center().text_size(ts(12.5))
+    const seg = (id, label, on, value) => div().id(id).px(7).h(20).flex().items_center().text_size(ts(11.5))
       .when(on, (el) => el.bg(t.selected).text_color(t.foreground))
       .when(!on, (el) => el.text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
         .on_click((_e, cx) => { setShared("kodr.chat.enter", value); cx.notify(); }))
       .child(label);
-    return h_flex().id("enter-mode").mr(4).gap(6).items_center()
-      .child(div().text_size(ts(12)).text_color(t.dim).child("Enter"))
+    return h_flex().id("enter-mode").mr(4).gap(6).items_center().font_family(codeFont())
+      .child(div().text_size(ts(11.5)).text_color(t.dim).child("⏎"))
       .child(h_flex().rounded(4).border_1().border_color(t.input).overflow_hidden()
-        .child(seg("em-q", "Queue", !steer, "queue"))
-        .child(seg("em-s", "Steer", steer, "steer")))
-      .child(div().text_size(ts(12)).text_color(t.dim).child(`Ctrl+Enter ${steer ? "queues" : "steers"}`));
+        .child(seg("em-q", "queue", !steer, "queue"))
+        .child(seg("em-s", "steer", steer, "steer")));
   }
 
   composer(t, status) {
@@ -1283,9 +1310,9 @@ export default class KodrChat extends View {
       .when(Boolean(this.modeNote), (el) => el.child(h_flex().mb(6).px(10).py(6).gap(8).items_center().rounded(8).border_1().border_color(t.input).bg(t.chrome)
         .text_size(ts(13)).text_color(t.muted).child(div().flex_1().child(this.modeNote))
         .child(div().id("note-x").cursor_pointer().on_click((_e, cx) => { this.modeNote = null; cx.notify(); }).child(svg(icon("x")).size(11)))))
-      .child(v_flex().id("composer").rounded(6).border_1().border_color(this.typing ? t.accent : t.input).bg(t.chrome)
+      .child(v_flex().id("composer")
         // Pasted images, before sending: a thumbnail each (a chip while the copy is still being made).
-        .when(this.images.length > 0, (el) => el.child(h_flex().px(10).pt(10).gap(8).items_end()
+        .when(this.images.length > 0, (el) => el.child(h_flex().pl(GUTTER + 4).pb(8).gap(8).items_end()
           .children(this.images.map((im, k) => div().id(`pw${k}`).relative()
             .child(im.path
               ? image(im.path).id(`pi${k}`).h(64).max_w(160).rounded(4).border_1().border_color(t.input)
@@ -1296,38 +1323,40 @@ export default class KodrChat extends View {
               .bg(t.background).border_1().border_color(t.input).text_color(t.muted).cursor_pointer()
               .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.dropImage(k, cx))
               .child(svg(icon("x")).size(10)))))))
-        .child(div().id("editor").px(12).pt(10).pb(4).on_key_down((e, cx) => this.onKey(e, cx))
+        .child(h_flex().items_start()
+          .child(div().w(GUTTER).flex_none().pr(14).pt(1).flex().justify_end().font_family(codeFont()).text_size(ts(11)).text_color(t.dim)
+            .child(busy ? "T" + ((this.userCount ?? 0) + 1) : ""))
+          .child(div().flex_none().pr(10).font_family(codeFont()).font_weight(600).text_size(ts(15)).text_color(this.typing ? t.accent : t.dim).child("›"))
+          .child(div().id("editor").flex_1().min_w(0).on_key_down((e, cx) => this.onKey(e, cx))
           .when(Boolean(this.menu) && !this.modeMenu, (el) => el.key_context("KodrMenu"))
           .on_action("kodr_menu_up", (_e, cx) => this.menuMove(-1, cx))
           .on_action("kodr_menu_down", (_e, cx) => this.menuMove(1, cx))
           .on_action("kodr_menu_pick", (_e, cx) => { if (this.menu) this.accept(cx); })
           .on_action("kodr_menu_close", (_e, cx) => { this.menu = null; cx.notify(); }).on_modifiers_changed((e) => { this.mods = e.modifiers; })
-          .child(Textarea.new(this.input).w_full().text_size(ts(15)).text_color(t.foreground)))
-        .child(h_flex().h(36).px(6).gap(2).items_center()
-          .child(this.iconButton("at", "at", t, (cx) => this.insert("@", cx)))
-          .child(this.iconButton("slash", "slash", t, (cx) => this.insert("/", cx)))
-          .child(this.iconButton("skill", "sparkle", t, (cx) => this.insert("$", cx)))
-          .when(Boolean(mode), (el) => el.child(div().id("mode").ml(4).px(8).h(24).flex().gap(6).items_center().rounded(4).cursor_pointer()
-            .text_size(ts(13)).text_color(mode === "bypass" ? t.blocked : mode === "manual" ? t.muted : t.foreground)
-            .when(this.modeMenu, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-            .on_click((_e, cx) => { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); })
-            .child(svg(icon("shield")).size(13))
-            .child(this.modeBusy ? `${m?.label ?? mode}…` : m?.label ?? mode)
-            .child(svg(icon("chevron-down")).size(11).text_color(t.dim))))
+          .child(Textarea.new(this.input).w_full().text_size(ts(14.5)).text_color(t.foreground))))
+        .child(h_flex().mt(4).pl(GUTTER + 4).gap(6).items_center().font_family(codeFont()).text_size(ts(11.5)).text_color(t.muted)
+          .child(this.token("at", t, "@", (cx) => this.insert("@", cx)))
+          .child(this.token("slash", t, "/", (cx) => this.insert("/", cx)))
+          .child(this.token("skill", t, "$", (cx) => this.insert("$", cx)))
+          .when(Boolean(mode), (el) => el.child(this.token("mode", t, (this.modeBusy ? `${m?.label ?? mode}…` : m?.label ?? mode).toLowerCase() + " ▾",
+            (cx) => { this.modeMenu = !this.modeMenu; this.menu = null; cx.notify(); },
+            mode === "bypass" ? t.blocked : mode === "manual" ? t.working : t.foreground, this.modeMenu)))
           .child(div().flex_1())
           .when(status === "working", (el) => el.child(this.enterSwitch(t)))
-          .child(div().id("model").px(8).h(24).flex().gap(5).items_center().rounded(4).cursor_pointer().text_size(ts(12.5)).text_color(t.muted)
-            .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.insert("/model ", cx))
-            .child(modelName(this.view?.model)).child(svg(icon("chevron-down")).size(11).text_color(t.dim)))
-          .when(busy, (el) => el.child(this.iconButton("stop", "stop", t, (cx) => this.interrupt(cx), true)))
-          .child(busy && !this.input.value().trim() ? div()
-            : this.input.value().trim() || this.images.length
-              ? div().id("send").size(28).flex().items_center().justify_center().rounded(4).cursor_pointer()
-                .bg(t.accent).text_color(t.accent_foreground).hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.send(cx))
-                .child(svg(icon("send")).size(14))
-              // Nothing to send yet: the button rests, greyed.
-              : div().id("send").size(28).flex().items_center().justify_center().rounded(4).bg(t.hover).text_color(t.dim)
-                .child(svg(icon("send")).size(14)))));
+          .child(this.token("model", t, modelName(this.view?.model).toLowerCase() + " ▾", (cx) => this.insert("/model ", cx)))
+          .when(busy, (el) => el.child(this.token("stop", t, "■ stop", (cx) => this.interrupt(cx), t.blocked)))
+          .when(!busy || Boolean(this.input.value().trim()), (el) => el.child(this.input.value().trim() || this.images.length
+            ? div().id("send").h(22).px(9).flex().gap(5).items_center().rounded(4).cursor_pointer()
+              .bg(t.accent).text_color(t.accent_foreground).hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.send(cx)).child("send ⏎")
+            // Nothing to send yet: the button rests, greyed.
+            : div().id("send").h(22).px(9).flex().items_center().rounded(4).border_1().border_color(t.input).text_color(t.dim).child("send ⏎")))));
+  }
+
+  // A toolbar token: a small bordered mono word, like a key cap.
+  token(id, t, label, onClick, color = null, on = false) {
+    return div().id(id).h(22).px(7).flex().items_center().rounded(4).border_1().border_color(color && color !== t.foreground ? color + "59" : t.input)
+      .text_color(color ?? t.muted).cursor_pointer().when(on, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => onClick(cx)).child(label);
   }
 
   render(cx) {
@@ -1353,7 +1382,7 @@ export default class KodrChat extends View {
       .child("Paste an image or drop a file to show it")]);
     // Deft's block caret, pulsing natively.
     // Just sent, no turn yet: the live block on its own.
-    if (status === "working" && !this.liveShown) items.push(["working", div().id("working").pt(6).child(this.liveBlock(t, null))]);
+    if (status === "working" && !this.liveShown) items.push(["working", div().id("working").pt(6).pl(GUTTER + 4).child(this.rail(t, this.liveRow(t, null))).child(this.partialView(t) ?? div())]);
     items.push(["bottom", div().id("bottom").h(16)]);
     if (this.seekRow != null && this.itemOfRow.has(this.seekRow)) { this.scroll.scroll_to_item(this.itemOfRow.get(this.seekRow)); this.seekRow = null; this.stick = false; }
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
@@ -1376,6 +1405,6 @@ export default class KodrChat extends View {
           .text_size(ts(13)).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.jump(cx))
           .child(svg(icon("chevron-down")).size(12)).child("Jump to latest"))))
       .when(Boolean(this.error), (el) => el.child(div().px(20).py(4).text_size(ts(12.5)).text_color(t.blocked).child(this.error)))
-      .child(v_flex().flex_none().px(28).pt(8).pb(12).items_center().child(this.composer(t, status)));
+      .child(v_flex().flex_none().px(28).pt(12).pb(14).items_center().bg(t.chrome).border_t(1).border_color(this.typing ? t.accent + "66" : t.input).child(this.composer(t, status)));
   }
 }

@@ -22,13 +22,18 @@ sheet on a darker `#16171e` frame; no status row (agent counts sit in the Agents
   the program's icon and name, a **Terminal | Chat** switch on Kodr terminals (or **Open in terminal** on a chat),
   the folder and branch, then the status (spinner, "Needs you" chip, done dot). Split, zoom and close show on hover.
 - **Side panel**, 420px, hidden until asked for: shipped `files`, `changes` and **Mission** (`kodr-mission`).
-- **The chat** (`kodr-chat`, opened by the switch, zoomed over its terminal) is a centered column, 820px at most:
-  - Your messages are right-aligned bubbles on `#2b2d3c`, up to 620px wide.
-  - The work line is muted `#61657f` with a chevron; the answer is markdown in `#c8cee6`.
-  - The changed-files card lists each file with green/red line counts. Under it, in `#61657f`: the turn time,
-    the checkpoint sha, and "checks pass" in `#5b7cfa` (or failing in `#e06c75`), with Copy and Quote at the right.
-  - At the bottom: a yap strip (who else works in the repo), then the composer with `@ / $` buttons, the
-    permission mode, the model in mono, and a `#5b7cfa` send button.
+- **The chat** (`kodr-chat`) is a flight log, a centered column 960px at most:
+  - Each message you send opens an entry: "T3" and its time in a 68px mono gutter, then a `›` in the accent and
+    your text at 15px, weight 500.
+  - Claude's steps hang on a rail (a 1px line) under it, one 26px mono row each: a dot for its state (dim done,
+    pulsing `#e5c07b` running, `#e06c75` failed or waiting on you, hollow for thinking and the turn's log line),
+    the verb (read, edit, run, grep…), the object, and what came of it (+3 −1, failed). An edit shows its diff under
+    its row. The first row is the turn's log line ("Worked for 44s · 4 tool calls"); it folds the steps when the turn ends.
+  - The answer is prose at 14.5px, 720px wide at most. A streaming reply ends on a blinking block caret.
+  - Each turn closes on a receipt: one bordered mono strip of segments, time · calls · files +/− (opens the list) ·
+    checkpoint · checks · Review →, with copy and quote on hover.
+  - The message box is docked on the frame color under a hairline: a `›` prompt, then a row of small bordered mono
+    tokens (@ / $, the permission mode, queue|steer while Claude works, the model, stop, send).
 - **Mission** (13px type, 42px header "Mission · <repo>" with a refresh icon) runs top to bottom:
   - a filter field;
   - **Needs you** (questions agents asked you, each with Reply);
