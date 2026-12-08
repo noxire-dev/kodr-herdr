@@ -1,9 +1,9 @@
 # Kodr
 
 A workbench for Claude Code in Herdr. Every Claude keeps its real terminal, and a **Terminal | Chat** switch in
-the pane header flips the same session to a structured chat. A turn reads as your message, then one "Worked for 44s ·
-4 tool calls · 2 edits" line holding the work, then the answer, then a changed-files card with the turn's git
-checkpoint and check results. A side panel, **Mission**, shows the repo you're in: its agents, a todo board the agents
+the pane header flips the same session to a structured chat. The latest turn is one block that says what Claude is doing
+right now, or, once it's over, what came of it: a headline, the files it changed, the turn's git checkpoint and check
+results. Earlier turns are a row each. A side panel, **Mission**, shows the repo you're in: its agents, a todo board the agents
 keep themselves, questions they asked you, and the Rinai issues when Rinai is installed. Dark, Zed-like, quiet.
 
 ![Kodr](preview.png)
@@ -22,7 +22,17 @@ sheet on a darker `#16171e` frame; no status row (agent counts sit in the Agents
   the program's icon and name, a **Terminal | Chat** switch on Kodr terminals (or **Open in terminal** on a chat),
   the folder and branch, then the status (spinner, "Needs you" chip, done dot). Split, zoom and close show on hover.
 - **Side panel**, 420px, hidden until asked for: shipped `files`, `changes` and **Mission** (`kodr-mission`).
-- **The chat** (`kodr-chat`) is a flight log, a centered column 960px at most:
+- **The chat** (`kodr-chat`) is a centered column 960px at most, built around **Now**: the latest message and what
+  Claude is doing about it.
+  - Earlier exchanges sit at the top as 28px rows under "earlier · N exchanges": T1, what you asked (muted), what came
+    of it (the answer's first sentence), files changed, a chevron. A click opens the full flight log below the row.
+  - The Now block, under your latest message: a mono kicker (an 8px dot, WORKING in `#e5c07b` and pulsing, NEEDS YOU
+    in `#e06c75`, DONE in green, then time and steps), and a 24px line. Working: the verb in amber and its object in
+    a mono chip ("Running `npm test`"), Claude's latest narration under it, then the steps so far as one 11.5px
+    mono line (✓ read login.ts  ✓ edit routes.ts +3 −1) ending in **trace ›**. Needs you: "Can Claude run this?" and
+    the card. Done: the answer's first sentence as a 21px headline, the rest at 14.5px, the changed files (path, a
+    70px green/red bar, +/−), and a footer: checks, checkpoint, trace ›, Copy, Review →.
+  - The flight log, behind **trace ›** and in an opened earlier exchange:
   - Each message you send opens an entry: "T3" and its time in a 68px mono gutter, then a `›` in the accent and
     your text at 15px, weight 500.
   - Claude's steps hang on a rail (a 1px line) under it, one 26px mono row each: a dot for its state (dim done,
@@ -33,7 +43,8 @@ sheet on a darker `#16171e` frame; no status row (agent counts sit in the Agents
   - Each turn closes on a receipt: one bordered mono strip of segments, time · calls · files +/− (opens the list) ·
     checkpoint · checks · Review →, with copy and quote on hover.
   - The message box is docked on the frame color under a hairline: a `›` prompt, then a row of small bordered mono
-    tokens (@ / $, the permission mode, queue|steer while Claude works, the model, stop, send).
+    tokens (@ / $, the permission mode, queue|steer while Claude works, ⋯, the model, stop, send). Their menus float
+    over the thread, pinned to the top of the box, and move nothing.
 - **Mission** (13px type, 42px header "Mission · <repo>" with a refresh icon) runs top to bottom:
   - a filter field;
   - **Needs you** (questions agents asked you, each with Reply);

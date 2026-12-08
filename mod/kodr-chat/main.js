@@ -9,7 +9,7 @@ import { icon, diffView, button, questionCard, planCard, todosPanel } from "./ca
 import { yapRow, yapStrip } from "./yap.js";
 import { crewRow } from "./crew.js";
 import { splitBlocks, fenced, keepLines, escapeTags } from "./blocks.js";
-import { turns, summary } from "./turns.js";
+import { turns, summary, headline, plain } from "./turns.js";
 import { hits as findHits, findRe, markMarkdown, countMarks, MARK } from "./find.js";
 import { ts, zoom, chatFont, codeFont, SIZES, FONTS } from "./size.js";
 import { draftOf, clearKeys, dropImageKeys } from "./draft.js";
@@ -48,6 +48,13 @@ const GUTTER = 68;
 const STEP_VERB = { Read: "read", Write: "write", Edit: "edit", MultiEdit: "edit", NotebookEdit: "edit", Bash: "run", PowerShell: "run",
   Grep: "grep", Glob: "find", WebFetch: "fetch", WebSearch: "search", Task: "agent", Agent: "agent", TodoWrite: "plan",
   TaskCreate: "task", TaskUpdate: "task", TaskList: "tasks", Skill: "skill", AskUserQuestion: "ask", ExitPlanMode: "plan", ToolSearch: "load" };
+// What a step under way is doing, for the Now view's big line.
+const DOING = { Read: "Reading", Write: "Writing", Edit: "Editing", MultiEdit: "Editing", NotebookEdit: "Editing", Bash: "Running", PowerShell: "Running",
+  Grep: "Searching for", Glob: "Finding", WebFetch: "Fetching", WebSearch: "Searching the web for", Task: "Running an agent", Agent: "Running an agent",
+  TodoWrite: "Updating the plan", TaskCreate: "Adding a task", TaskUpdate: "Updating a task", Skill: "Using skill", ToolSearch: "Loading tools" };
+const BROWSER_DOING = { navigate: "Opening", click: "Clicking", type: "Typing into", point: "Pointing out", read_page: "Reading the page",
+  screenshot: "Looking at the page", scroll: "Scrolling", list_tabs: "Listing tabs", switch_tab: "Switching tabs", close_tabs: "Closing tabs" };
+const dur = (ms) => { if (ms == null) return null; const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`; };
 const clock = (at) => { const d = new Date(at ?? NaN); return Number.isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
 // "claude-haiku-5-5" → "Haiku 5.5"
@@ -894,11 +901,12 @@ export default class KodrChat extends View {
       .child(r.output || (r.state === "running" ? "Running…" : "No output")));
   }
 
-  permissionCard(r, t, mono) {
-    return v_flex().my(6).max_w(760).rounded(6).border_1().border_color(t.blocked).bg(t.chrome).shadow_sm().overflow_hidden()
-      .child(h_flex().px(12).py(9).gap(8).items_center()
+  // bare: the Now view already asks "Can Claude run this?" above the card, so no header of its own.
+  permissionCard(r, t, mono, bare = false) {
+    return v_flex().my(6).max_w(760).rounded(6).border_1().border_color(t.blocked).bg(t.chrome).shadow_sm().overflow_hidden().when(bare, (el) => el.pt(10))
+      .when(!bare, (el) => el.child(h_flex().px(12).py(9).gap(8).items_center()
         .child(svg(icon("shield")).size(14).flex_none().text_color(t.blocked))
-        .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`)))
+        .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`))))
       .child(r.diff
         ? v_flex().border_t(1).border_color(t.input).child(div().px(10).py(6).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary)).child(diffView(r.diff, t, mono))
         : div().px(12).pb(10).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary))
@@ -1168,29 +1176,190 @@ export default class KodrChat extends View {
       .when(!live && (Boolean(item.end) || item.files.length > 0), (el) => el.child(this.receipt(item, t, ms, answer, this.hover === key)));
   }
 
+  // ── Now ────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // The chat answers two questions: what is Claude doing, and what came of it. The latest exchange is one status
+  // block (nowView); every exchange before it is one row (earlierRow) that opens into the full log on a click.
+
+  // "Running npm test" for a step under way: [verb, object, code?].
+  doing(r) {
+    const b = BROWSER_TOOL.exec(r.name ?? "");
+    const [, object] = this.label(r);
+    const first = (object ?? "").split("\n")[0].trim();
+    const obj = first.length > 90 ? first.slice(0, 89) + "…" : first;
+    if (b) return [(BROWSER_DOING[b[1]] ?? "Using the browser"), obj, false];
+    const verb = DOING[r.name] ?? `Using ${(r.name ?? "a tool").replace(/^mcp__[^_]+__/, "")}`;
+    return [verb, CODE_OBJECT.has(r.name) ? this.short(obj) : obj, CODE_OBJECT.has(r.name)];
+  }
+
+  // The steps so far, one quiet line: "✓ read login.ts  ✓ edit routes.ts +3 −1", the latest few, then trace ›.
+  soFar(item, t, key, open) {
+    const done = (item?.work ?? []).filter((r) => r.kind === "tool" && r.state !== "running" && r.ask?.state !== "pending");
+    const shown = done.slice(-8), more = done.length - shown.length;
+    const base = (s) => { const q = (s ?? "").split("\n")[0].replace(/\\/g, "/"); return q.length > 48 ? (q.includes("/") ? "…/" + q.split("/").slice(-2).join("/") : q.slice(0, 47) + "…") : q; };
+    return h_flex().id(`sf${key}`).pt(8).gap(14).flex_wrap().items_center().font_family(codeFont()).text_size(ts(11.5)).text_color(t.dim)
+      .when(more > 0, (el) => el.child(div().child(`${more} earlier`)))
+      .children(shown.map((r) => {
+        const failed = r.state === "error" && !r.ask?.declined;
+        const a = r.diff?.filter((l) => l.startsWith("+")).length ?? 0, d = r.diff?.filter((l) => l.startsWith("-")).length ?? 0;
+        return h_flex().gap(5).flex_none()
+          .child(div().text_color(failed ? t.blocked : t.dim).child(failed ? "✗" : "✓"))
+          .child(div().max_w(ts(260)).truncate().child(`${STEP_VERB[r.name] ?? "tool"} ${base(this.label(r)[1])}`))
+          .when(a > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${a}`))).when(d > 0, (el) => el.child(div().text_color(t.ansi1).child(`−${d}`)));
+      }))
+      .when(done.length > 0 || (item?.work ?? []).length > 0, (el) => el.child(div().id(`trl${key}`).flex_none().text_color(t.muted).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.toggle(key, cx)).child(open ? "hide trace" : "trace ›")));
+  }
+
+  // The latest turn: a kicker (state · time · steps), one big line, and what's under it for that state.
+  // item null: a message just sent, no turn in the transcript yet.
+  nowView(item, t, live) {
+    const work = item?.work ?? [], asks = item?.asks ?? [];
+    const key = item ? `tr${item.at}` : "tr-new", trace = this.unfolded || this.open.has(key) || work.some((r) => r._i === this.curRow());
+    const started = item && this.rowsCache?.[item.at - 1]?.kind === "user" ? Date.parse(this.rowsCache[item.at - 1].at ?? "") : NaN;
+    const ms = live || !item ? (Number.isFinite(started) ? Date.now() - started : null) : item.end?.ms;
+    const state = asks.length ? "needs" : live || !item ? "working" : "done";
+    const tone = { working: t.working, needs: t.blocked, done: item?.end ? t.done : t.dim }[state];
+    const steps = item?.stats.tools ?? 0;
+    const facts = [dur(ms), steps ? `${steps} step${steps === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
+    const kick = h_flex().gap(8).items_center().font_family(codeFont()).text_size(ts(11))
+      .child(div().size(8).rounded_full().bg(tone).when(state !== "done", (el) => el.loop("opacity", { from: 0.25, to: 1, period: 1200 })))
+      .child(div().text_color(tone).child({ working: "WORKING", needs: "NEEDS YOU", done: item?.end ? "DONE" : "STOPPED" }[state]))
+      .when(Boolean(facts), (el) => el.child(div().text_color(t.dim).child(`· ${facts}`)));
+    const big = (...kids) => h_flex().w_full().gap(10).items_center().flex_wrap().text_size(ts(24)).line_height(`${Math.round(32 * zoom())}px`)
+      .font_weight(500).text_color(t.ansi15 ?? t.foreground).children(kids);
+    const chip = (text, code) => div().min_w(0).max_w_full().truncate().when(code, (el) => el.font_family(codeFont()).text_size(ts(17)).px(8).rounded(4).bg(t.hover))
+      .child(text);
+    const trail = trace && work.length ? this.rail(t, this.work(work, t, live)) : null;
+    const box = v_flex().id(`now${key}`).pl(GUTTER + 4).pt(14).gap(10).max_w(GUTTER + 4 + 760).child(kick);
+
+    if (state === "needs") {
+      const r = asks[0];
+      const what = r.name === "AskUserQuestion" ? "Claude has a question" : r.name === "ExitPlanMode" ? "Claude has a plan for you"
+        : `Can Claude ${(TOOL_VERB[r.name] ?? "use " + r.name).toLowerCase()} this?`;
+      return box.child(big(div().child(what)))
+        .children(asks.map((a) => a.name === "AskUserQuestion" ? div().max_w(760).child(questionCard(this, a, t))
+          : a.name === "ExitPlanMode" ? div().max_w(760).child(planCard(this, a, t)) : this.permissionCard(a, t, codeFont(), true)))
+        .child(this.soFar(item, t, key, trace)).when(Boolean(trail), (el) => el.child(trail));
+    }
+
+    if (state === "working") {
+      const last = work.at(-1), partial = this.view?.sdk?.partial;
+      const [verb, obj, code] = last?.kind === "tool" && last.state === "running" ? this.doing(last) : partial ? ["Writing", "the answer", false] : [this.view?.live?.spin?.replace(/[…\s(].*$/, "") || "Thinking", null, false];
+      const said = work.filter((r) => r.kind === "text").at(-1);
+      return box.child(big(div().text_color(t.working).child(verb), obj ? chip(obj, code) : null))
+        .when(Boolean(said) && !partial, (el) => el.child(div().max_w(680).max_h(ts(78)).overflow_hidden().child(this.reply(said, said._i, t))))
+        .when(Boolean(partial), (el) => el.child(this.partialView(t)))
+        .when(Boolean(item), (el) => el.child(this.soFar(item, t, key, trace))).when(Boolean(trail), (el) => el.child(trail));
+    }
+
+    // Done: the answer's first sentence as the headline, the rest under it, then what changed and the checks.
+    const answer = item.answer, [head, rest] = headline(answer?.text ?? "");
+    const notes = work.filter((r) => r.kind === "text" && (r.text.length >= 160 || r.text.trim().includes("\n")));
+    const r = item.end ?? {}, checks = { running: ["checks running", t.working], pass: ["✓ checks pass", t.done], fail: ["✗ checks failed", t.blocked] }[r.checks];
+    const st = !item.files.length ? /(\d+) files? changed/.exec(r.stat ?? "") : null;
+    const copied = this.copied === `cr${key}`;
+    return box.opacity(answer && answer._i >= this.newFrom ? this.fade() : 1)
+      .when(Boolean(head), (el) => el.child(div().max_w(720).text_size(ts(21)).line_height(`${Math.round(29 * zoom())}px`).font_weight(500)
+        .text_color(t.ansi15 ?? t.foreground).child(TextView.markdown(`hd${key}`, this.marked(escapeTags(head), answer._i)).selectable())))
+      .when(Boolean(rest), (el) => el.child(div().max_w(720).child(this.reply({ text: rest }, answer._i, t))))
+      .children(notes.map((n) => div().id(`nt${n._i}`).max_w(720).text_color(t.muted).child(this.reply(n, n._i, t))))
+      .when(Boolean(this.pictures(item, t)), (el) => el.child(this.pictures(item, t)))
+      .when(Boolean(this.browserStrip(item, t)), (el) => el.child(this.browserStrip(item, t)))
+      .when(item.files.length > 0, (el) => el.child(this.changed(item, t)))
+      .child(h_flex().id(`ft${key}`).pt(4).gap(10).items_center().flex_wrap().font_family(codeFont()).text_size(ts(11.5)).text_color(t.dim)
+        .when(Boolean(checks), (el) => el.child(div().text_color(checks[1]).child(checks[0])))
+        .when(Boolean(st), (el) => el.child(div().child(`${st[1]} file${st[1] === "1" ? "" : "s"} changed`)))
+        .when(Boolean(r.checkpoint), (el) => el.child(div().child(`ckpt ${String(r.checkpoint).slice(0, 7)}`)))
+        .when(work.length > 0, (el) => el.child(div().id(`trd${key}`).text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => this.toggle(key, cx)).child(trace ? "hide trace" : "trace ›")))
+        .child(div().flex_1())
+        .when(Boolean(answer), (el) => el.child(button(`cp${key}`, copied ? "Copied" : "Copy", t, "ghost", (cx) => this.copy(`cr${key}`, answer.text, cx))))
+        .when(Boolean(r.checkpoint), (el) => el.child(button(`rv${key}`, "Review →", t, "primary", () => this.openReview()))))
+      .when(Boolean(trail), (el) => el.child(trail));
+  }
+
+  // What the turn changed: a row per file, its path, a bar for the size of the change, the counts.
+  changed(item, t) {
+    const key = `fc${item.at}`, all = this.open.has(key), MAX = 6, shown = all ? item.files : item.files.slice(0, MAX);
+    const big = Math.max(...item.files.map((f) => f.add + f.del), 1), W = 70, mono = codeFont();
+    return v_flex().id(key).mt(4).pt(8).max_w(640).border_t(1).border_color(t.input).font_family(mono).text_size(ts(12.5))
+      .children(shown.map((f, k) => {
+        const p = this.short(f.file).replace(/\\/g, "/"), cut = p.lastIndexOf("/") + 1;
+        const a = Math.max(f.add ? 2 : 0, Math.round((W * f.add) / big)), d = Math.max(f.del ? 2 : 0, Math.round((W * f.del) / big));
+        return h_flex().id(`cf${item.at}-${k}`).h(26).gap(12).items_center()
+          .child(h_flex().flex_1().min_w(0).child(div().min_w(0).truncate().text_color(t.dim).child(p.slice(0, cut))).child(div().flex_none().text_color(t.foreground).child(p.slice(cut))))
+          .child(h_flex().w(W).h(6).flex_none().rounded(3).overflow_hidden().bg(t.hover)
+            .child(div().w(Math.min(a, W)).h_full().bg(t.ansi2)).child(div().w(Math.min(d, W - Math.min(a, W))).h_full().bg(t.ansi1)))
+          .child(h_flex().w(90).flex_none().justify_end().gap(6).text_size(ts(11.5))
+            .when(f.add > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (el) => el.child(div().text_color(t.ansi1).child(`−${f.del}`))));
+      }))
+      .when(item.files.length > MAX, (el) => el.child(div().id(`cfm${item.at}`).h(24).flex().items_center().cursor_pointer().text_size(ts(11.5)).text_color(t.dim)
+        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.toggle(key, cx)).child(all ? "fewer" : `${item.files.length - MAX} more`)));
+  }
+
+  // An exchange before the latest, as one row: T1 · what you asked · what came of it · files. A click opens the full log.
+  earlierRow(u, ts_, t, n, open) {
+    const turn = ts_.at(-1), out = turn?.answer ? plain(headline(turn.answer.text)[0] || turn.answer.text) : turn?.end ? "Done" : "";
+    const files = ts_.reduce((k, x) => k + x.files.length, 0), failed = ts_.some((x) => x.stats.failed > 0);
+    const key = `ex${u.i}`, mono = codeFont();
+    return h_flex().id(key).h(28).gap(12).items_center().rounded(5).cursor_pointer().text_size(ts(13))
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(key, cx))
+      .child(div().w(GUTTER - 14).flex_none().flex().justify_end().font_family(mono).text_size(ts(11)).text_color(t.dim).child(n ? `T${n}` : ""))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(plain(u.row.text ?? "")))
+      .child(div().flex_1().min_w(0).truncate().text_color(open ? t.dim : t.foreground).child(open ? clock(u.row.at) : out))
+      .child(div().flex_none().w(56).font_family(mono).text_size(ts(11)).text_color(failed ? t.blocked : t.dim).child(files ? `${files} file${files === 1 ? "" : "s"}` : ""))
+      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().mr(4).text_color(t.dim));
+  }
+
   // [key, element, fresh] per item; the key is the item's first row, so it keeps its place as rows arrive,
   // and new items fade in. A user row doesn't: it was on screen already as the pending message.
   rows(rows, t) {
     this.rowsCache = rows;
     this.firstUser = rows.findIndex((r) => r.kind === "user");
-    // Entry numbers for the gutter: T1, T2… in the order you wrote them.
+    // Entry numbers: T1, T2… in the order you wrote them.
     this.userNo = new Map();
     rows.forEach((r, i) => { if (r.kind === "user") this.userNo.set(i, this.userNo.size + 1); });
     this.userCount = this.userNo.size;
     // A message sent (not queued) and not in the transcript yet: the last turn there is over, its last text an answer.
     const working = this.status() === "working" && !this.pending.some((p) => !p.queued), items = turns(rows, working);
     const lastTurn = items.map((x) => x.kind).lastIndexOf("turn");
+    const cur = items.map((x) => x.kind).lastIndexOf("user");
+    const rowsOf = (x) => (x.kind === "turn" ? [...x.work.map((r) => r._i), x.answer?._i, x.end?._i] : [x.i]).filter((i) => i != null);
+    const aside = (x) => x.row.kind === "yap" ? yapRow(this, x.row, x.i, t) : x.row.kind === "crew" ? crewRow(x.row, x.i, t)
+      : h_flex().id(`n${x.i}`).h(24).gap(8).items_center().text_size(ts(12.5)).text_color(t.dim)
+        .child(div().h(1).w(16).bg(t.input)).child(x.row.text).child(div().h(1).flex_1().bg(t.input));
+    const out = [], covers = [];
+    const push = (key, el, fresh, rs) => { out.push([key, el, fresh]); covers.push(rs); };
+    // Before the latest message: one row per exchange (your message and its turns), asides as they came.
+    const ex = [];
+    for (let n = 0; n < Math.max(cur, 0); n++) {
+      const x = items[n];
+      if (x.kind === "user") ex.push({ u: x, turns: [] });
+      else if (x.kind === "turn" && ex.length) ex.at(-1).turns.push(x);
+      else if (x.kind === "turn") push(`t${x.at}`, this.turnView(x, t, false), false, rowsOf(x));
+      else ex.length ? ex.at(-1).turns.push(x) : push(`a${x.i}`, aside(x), false, rowsOf(x));
+    }
+    if (ex.length) push("earlier", h_flex().pl(GUTTER - 14).pb(4).pt(4).font_family(codeFont()).text_size(ts(11)).text_color(t.dim)
+      .child(`earlier · ${ex.length} exchange${ex.length === 1 ? "" : "s"}`), false, []);
+    ex.forEach((e, k) => {
+      const rs = [e.u.i, ...e.turns.flatMap(rowsOf)];
+      const open = this.unfolded || this.open.has(`ex${e.u.i}`) || rs.some((i) => this.findSet?.has(i));
+      const tns = e.turns.filter((x) => x.kind === "turn");
+      push(`x${e.u.i}`, v_flex().w_full().when(k === ex.length - 1, (el) => el.pb(10).mb(8).border_b(1).border_color(t.input))
+        .child(this.earlierRow(e.u, tns, t, this.userNo.get(e.u.i), open))
+        .when(open, (el) => el.pb(10).child(this.user(e.u.row, e.u.i, t)).children(e.turns.map((x) => x.kind === "turn" ? this.turnView(x, t, false) : aside(x)))), false, rs);
+    });
+    // The latest message and what Claude is doing about it.
+    for (let n = Math.max(cur, 0); n < items.length; n++) {
+      const x = items[n];
+      if (x.kind === "user") { push(`u${x.i}`, this.user(x.row, x.i, t), false, rowsOf(x)); continue; }
+      if (x.kind === "aside") { push(`a${x.i}`, aside(x), x.i >= this.newFrom, rowsOf(x)); continue; }
+      const live = working && n === lastTurn && !x.end && n === items.length - 1;
+      push(`t${x.at}`, n === lastTurn ? this.nowView(x, t, live) : this.turnView(x, t, live), x.at >= this.newFrom, rowsOf(x));
+    }
     // Which drawn item holds each row, so find can bring a hit into view.
     this.itemOfRow = new Map();
-    items.forEach((x, n) => { for (const i of x.kind === "turn" ? [...x.work.map((r) => r._i), x.answer?._i, x.end?._i] : [x.i]) if (i != null) this.itemOfRow.set(i, n); });
-    const out = items.map((x, n) => {
-      if (x.kind === "user") return [`u${x.i}`, this.user(x.row, x.i, t), false];
-      if (x.kind === "aside") return [`a${x.i}`, x.row.kind === "yap" ? yapRow(this, x.row, x.i, t) : x.row.kind === "crew" ? crewRow(x.row, x.i, t)
-        : h_flex().id(`n${x.i}`).h(24).gap(8).items_center().text_size(ts(12.5)).text_color(t.dim)
-          .child(div().h(1).w(16).bg(t.input)).child(x.row.text).child(div().h(1).flex_1().bg(t.input)), x.i >= this.newFrom];
-      const live = working && n === lastTurn && !x.end && n === items.length - 1;
-      return [`t${x.at}`, this.turnView(x, t, live), x.at >= this.newFrom];
-    });
+    covers.forEach((rs, k) => rs.forEach((i) => this.itemOfRow.set(i, k)));
     this.liveShown = working && out.at(-1)?.[0]?.startsWith("t") && !items.at(-1)?.end;
     this.pending.forEach((p, k) => out.push([`p${k}`, this.user({ text: p.text }, `p${k}`, t, p), false]));
     return out;
@@ -1367,7 +1536,7 @@ export default class KodrChat extends View {
       .child("Paste an image or drop a file to show it")]);
     // Deft's block caret, pulsing natively.
     // Just sent, no turn yet: the live block on its own.
-    if (status === "working" && !this.liveShown) items.push(["working", div().id("working").pt(6).pl(GUTTER + 4).child(this.rail(t, this.liveRow(t, null))).child(this.partialView(t) ?? div())]);
+    if (status === "working" && !this.liveShown) items.push(["working", this.nowView(null, t, true)]);
     items.push(["bottom", div().id("bottom").h(16)]);
     if (this.seekRow != null && this.itemOfRow.has(this.seekRow)) { this.scroll.scroll_to_item(this.itemOfRow.get(this.seekRow)); this.seekRow = null; this.stick = false; }
     if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }

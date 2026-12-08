@@ -1,6 +1,6 @@
 // node mod/kodr-chat/turns.check.mjs
 import assert from "node:assert/strict";
-import { turns, summary } from "./turns.js";
+import { turns, summary, headline, plain } from "./turns.js";
 
 const u = (text) => ({ kind: "user", text });
 const say = (text) => ({ kind: "text", text });
@@ -58,5 +58,16 @@ const bg = turns([u("go"), tool("a"), ev, say("Finished."), end(5)]);
 assert.deepEqual(bg.map((x) => x.kind), ["user", "turn"]);
 assert.deepEqual([bg[1].work.map((r) => r.kind), bg[1].answer.text], [["tool", "event"], "Finished."]);
 assert.deepEqual(turns([u("go"), say("ok"), end(1), ev, say("It finished."), end(2)]).map((x) => x.kind), ["user", "turn", "aside", "turn"]);
+
+// The Now view headline: the first sentence of a plain opening paragraph, never a cut inside code or a list.
+// A too-short first sentence ("Done.") runs on to the next one.
+assert.deepEqual(headline("Done. You prefer tea, and I wrote `drink.txt`.\n\nMore."), ["Done. You prefer tea, and I wrote `drink.txt`.", "More."]);
+assert.deepEqual(headline("/login allows 5 tries, then 429. Counts live in memory."), ["/login allows 5 tries, then 429.", "Counts live in memory."]);
+assert.deepEqual(headline("Tea."), ["Tea.", ""]);
+assert.deepEqual(headline("- one\n- two"), ["", "- one\n- two"]);
+assert.deepEqual(headline("Run `a. b` then go. Done."), ["Run `a. b` then go.", "Done."]);
+assert.deepEqual(headline("Found three issues:\n\n1. x"), ["Found three issues.", "1. x"]);
+assert.deepEqual(headline("Blocked on drink.txt: the file is gone. Ping worked."), ["Blocked on drink.txt: the file is gone.", "Ping worked."]);
+assert.equal(plain("**Fixed** the `regex`, see [docs](http://x)."), "Fixed the regex, see docs.");
 
 console.log("turns: ok");

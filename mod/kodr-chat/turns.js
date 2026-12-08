@@ -68,3 +68,17 @@ export function summary(t, ms, working) {
     tools ? `${tools} tool call${tools === 1 ? "" : "s"}` : null, edits ? `${edits} edit${edits === 1 ? "" : "s"}` : null];
   return bits.filter(Boolean).join(" · ");
 }
+
+// An answer's first sentence and the rest, when it opens with a plain paragraph (the Now view's headline); else ["", text].
+export function headline(text) {
+  const t = (text ?? "").trim(), cut = t.search(/\n\s*\n/), para = cut < 0 ? t : t.slice(0, cut);
+  if (!para || /^(#|[-*+>|]\s|\d+[.)]\s|```)/.test(para)) return ["", t];
+  // A colon ends the headline only when it ends the paragraph ("Found three issues:"), never mid-sentence.
+  const m = /^[\s\S]{8,240}?[.!?](?=\s|$)/.exec(para);
+  const head = m ? m[0] : para.length <= 240 ? para : "";
+  if (!head || (head.match(/`/g) ?? []).length % 2) return ["", t];
+  return [head.replace(/\s*\n\s*/g, " ").replace(/:$/, "."), t.slice(head.length).trim()];
+}
+
+// Markdown to one plain line, for a row.
+export const plain = (md) => (md ?? "").replace(/`{1,3}/g, "").replace(/[*_#>]+/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();

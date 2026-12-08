@@ -33,9 +33,15 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   (`[Image #1]`) stays in the terminal, since its text alone loses the attachment; the chat's message goes after it.
 - While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
   **Queue | Steer** switch says; Ctrl+Enter does the other.
-- The chat reads like the terminal folds it: your message as a bubble on the right, one "Worked for 1m 32s · 6 tool
+- The chat answers what Claude is doing and what came of it. The latest message gets a **Now** block: a state line
+  (WORKING, NEEDS YOU, DONE or STOPPED, with time and steps), then one big line. Working: what it's doing right now
+  ("Running npm test"), its latest reason under it, and the steps so far as one quiet line. Needs you: the question and
+  its card. Done: the answer's first sentence as a headline, the rest under it, the files it changed with a bar each,
+  checks, checkpoint, Copy and Review →. **trace ›** opens every step (the full log, diffs included). Each exchange
+  before the latest is one row, what you asked and what came of it; a click opens it in full.
+- An earlier exchange, opened, reads like the terminal folds it: your message, one "Worked for 1m 32s · 6 tool
   calls · 2 edits ›" line holding the turn's narration, thinking and tool calls (click to open), the answer, and a
-  changed-files card with Review →. Longer text Claude wrote between steps (two lines or more, or 160 characters) stays
+  receipt with Review →. Longer text Claude wrote between steps (two lines or more, or 160 characters) stays
   under the line, in order; short "Let me check…" lines stay folded. A message you just sent closes the turn before it,
   so its answer stays in view while Claude starts on yours. A chat-only session's transcript has no turn_duration: its
   turns end at the Stop hooks' summary, timed from your message. While Claude works, the turn stays open as the terminal shows it ("Working for …" over

@@ -6,8 +6,9 @@ agent's work needs before you trust it:
 
 ![A turn in the chat: the work folded into one line, the answer, the changed files with its checkpoint and passing checks; Mission beside it with the repo's todos](docs/screenshots/chat-and-mission.png)
 
-- **Chat**: your message, then one "Worked for 1m 32s · 6 tool calls" line per turn holding the narration, thinking and
-  tool calls, then the answer and a changed-files card. Permission asks, questions and plans are cards you answer in
+- **Chat**: built around what Claude is doing and what came of it. The latest turn is one block: what it's doing right
+  now, or once done, the answer's first sentence as a headline with the files it changed and the checks. Every step
+  is one click away (trace ›); earlier turns shrink to a row each. Permission asks, questions and plans are cards you answer in
   the chat or the terminal. `/` commands, `$` skills, `@` files, pasted images, pictures a tool brought back, Ctrl+F.
 - **Checkpoints**: every turn ends with a git checkpoint (`refs/kodr/checkpoints/…`), so you can see what each turn did.
 - **Checks the agent can't edit**: with `.kodr/checks.json` in the repo, Kodr runs your checks after each turn from the
