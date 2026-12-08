@@ -4,34 +4,42 @@ A workbench for Claude Code in Herdr. Every Claude keeps its real terminal, and 
 the pane header flips the same session to a structured chat. The latest turn is one block that says what Claude is doing
 right now, or, once it's over, what came of it: a headline, the files it changed, the turn's git checkpoint and check
 results. Earlier turns are a row each. A side panel, **Mission**, shows the repo you're in: its agents, a todo board the agents
-keep themselves, questions they asked you, and the Rinai issues when Rinai is installed. Dark, Zed-like, quiet.
+keep themselves, questions they asked you, and the Rinai issues when Rinai is installed. Dark graphite, laid out like an
+air-traffic strip board: every session is a strip whose coloured holder end says its state.
 
 ![Kodr](preview.png)
 
 ## What you see
 
 Herdr 0.1.19's sheet layout (`main`), with Kodr's parts swapped in. Tab, pane header and program are one rounded
-sheet on a darker `#16171e` frame; no status row (agent counts sit in the Agents heading).
+sheet on a darker `#111317` frame; no status row (agent counts sit in the Agents heading).
 
 - **Sidebar, 268px**, folds to a rail: herdr's `sheet-side` search row, Spaces and footer, with **Agents**
   (`kodr-agents`) in between. It is sheet-side's agents list plus chat-only sessions and a second line under each
-  agent: the task its Claude has in progress, else its `yap doing` line, with "2/5" for its task list.
+  agent: the task its Claude has in progress, else its `yap doing` line, with "2/5" for its task list. Each agent is a
+  strip: a 24px holder end (solid amber with a spinner while working, solid red "!" when it needs you, a blue tint with a
+  dot once done, grey when idle), then its name, age and stage.
 - **Tab bar, 46px** (`kodr-tabs`): sheet-tabs (the active tab joins the sheet) plus **Mission** and **Browser**
   buttons before the window buttons.
 - **Panes**: a 32px header (`kodr-pane`, always shown) colored like the program when it paints its own background:
   the program's icon and name, a **Terminal | Chat** switch on Kodr terminals (or **Open in terminal** on a chat),
-  the folder and branch, then the status (spinner, "Needs you" chip, done dot). Split, zoom and close show on hover.
+  the folder and branch, then the state as a mono stamp (WORKING on solid amber with a spinner, NEEDS YOU on solid red,
+  DONE on a blue tint). Split, zoom and close show on hover.
 - **Side panel**, 420px, hidden until asked for: shipped `files`, `changes` and **Mission** (`kodr-mission`).
 - **The chat** (`kodr-chat`) is a centered column 960px at most, built around **Now**: the latest message and what
   Claude is doing about it.
-  - Earlier exchanges sit at the top as 28px rows under "earlier · N exchanges": T1, what you asked (muted), what came
-    of it (the answer's first sentence), files changed, a chevron. A click opens the full flight log below the row.
-  - The Now block, under your latest message: a mono kicker (an 8px dot, WORKING in `#e5c07b` and pulsing, NEEDS YOU
-    in `#e06c75`, DONE in green, then time and steps), and a 24px line. Working: the verb in amber and its object in
-    a mono chip ("Running `npm test`"), Claude's latest narration under it, then the steps so far as one 11.5px
-    mono line (✓ read login.ts  ✓ edit routes.ts +3 −1) ending in **trace ›**. Needs you: "Can Claude run this?" and
-    the card. Done: the answer's first sentence as a 21px headline, the rest at 14.5px, the changed files (path, a
-    70px green/red bar, +/−), and a footer: checks, checkpoint, trace ›, Copy, Review →.
+  - Every turn is a strip: a 92px holder end in the state's colour carrying the stamp in mono (state word, T#, time,
+    elapsed, steps), the strip's words on `#232831` beside it, 6px corners. Solid holders mean something is
+    happening or waiting on you; a finished strip's holder is a tint.
+  - Earlier exchanges sit at the top as 36px strips: the holder (T1 and its time, a blue tint, red if a step failed),
+    what you asked (muted), what came of it (the answer's first sentence), files changed, a chevron. A click opens the
+    full flight log below the strip.
+  - The Now strip holds your latest message (three lines, the rest on a click) and what Claude is doing about it.
+    WORKING: a solid `#e8a33d` holder that breathes, a 24px line with the verb in amber and its object in a mono chip
+    ("Running `npm test`"), Claude's latest narration, then the last four steps as one mono line (✓ read login.ts
+    ✓ edit routes.ts +3 −1) ending in **trace ›**. NEEDS YOU: a solid `#e5534b` holder, "Can Claude run this?" and the
+    card. DONE: a blue-tinted holder, the answer's first sentence as a 21px headline, the rest at 14.5px, the changed
+    files (path, a 70px green/red bar, +/−), and a footer: checks, checkpoint, trace ›, Copy, Review →.
   - The flight log, behind **trace ›** and in an opened earlier exchange:
   - Each message you send opens an entry: "T3" and its time in a 68px mono gutter, then a `›` in the accent and
     your text at 15px, weight 500.
@@ -42,7 +50,8 @@ sheet on a darker `#16171e` frame; no status row (agent counts sit in the Agents
   - The answer is prose at 14.5px, 720px wide at most. A streaming reply ends on a blinking block caret.
   - Each turn closes on a receipt: one bordered mono strip of segments, time · calls · files +/− (opens the list) ·
     checkpoint · checks · Review →, with copy and quote on hover.
-  - The message box is docked on the frame color under a hairline: a `›` prompt, then a row of small bordered mono
+  - The message box is the next strip: a grey holder with `›` and the number your message will get (blue while you
+    type), the text beside it, then a row of small bordered mono
     tokens (@ / $, the permission mode, queue|steer while Claude works, ⋯, the model, stop, send). Their menus float
     over the thread, pinned to the top of the box, and move nothing.
 - **Mission** (13px type, 42px header "Mission · <repo>" with a refresh icon) runs top to bottom:
@@ -55,8 +64,8 @@ sheet on a darker `#16171e` frame; no status row (agent counts sit in the Agents
   - **Board · yap** (notes and claims).
 
   The footer says "5 todos".
-- Theme `kodr-zed`. The colors used above are `#222431` background, `#c8cee6` text, `#8b8fa7` muted, `#61657f` dim,
-  `#5b7cfa` accent, `#2a2c3a` hover, `#2f3346` selected, and the four status colors.
+- Theme `kodr-zed` (Flight Strips). `#16191e` background, `#232831` strip stock, `#dfe3ea` text, `#a3acba` muted,
+  `#788292` dim, `#4f8ff7` accent and done, `#e8a33d` working, `#e5534b` needs you, `#262c35` hover, `#2c3542` selected.
 
 ## How it behaves
 

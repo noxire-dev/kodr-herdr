@@ -70,6 +70,18 @@ function mark(t, status, compact = false) {
   return status === "done" ? slot.child(dot.bg(t.done)) : slot;
 }
 
+// Kodr: a row is a flight strip; its holder end carries the state. Solid while working or waiting on you, a tint once
+// done, quiet when idle.
+function holder(t, status) {
+  const tone = { blocked: t.blocked, working: t.working, done: t.done }[status];
+  const solid = status === "blocked" || status === "working";
+  const h = v_flex().w(24).flex_none().items_center().pt(9).bg(!tone ? t.hover : solid ? tone : tone + "24");
+  if (status === "blocked") return h.child(div().text_size(12).line_height("14px").font_semibold().text_color(t.background).child("!"));
+  if (status === "working") return h.child(svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.background).spin(900));
+  const dot = div().mt(3).size(7).rounded_full();
+  return h.child(status === "done" ? dot.bg(t.done) : dot.border(1.5).border_color(t.idle ?? t.dim));
+}
+
 // Agent address -> helpers folded (true) or shown (false), as the person last chose. Read fresh
 // each time: several copies of this mod share the store, and none may write over another's click.
 function helperChoices() {
@@ -226,12 +238,10 @@ export class AgentList {
             this.togglePin(a, cx);
           })
           .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
-      .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
-      .child(mark(t, a.status, byPriority && !a.pinned));
-    return v_flex().id(`agent-${a.address}`).px(8).rounded(7).flex_none()
-      .when(Boolean(stage), el => el.pb(6))
-      .when(a.focused, el => el.bg(t.selected))
-      .hover(s => s.bg(t.hover)).cursor_pointer()
+      .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)));
+    return h_flex().id(`agent-${a.address}`).mb(4).items_stretch().rounded(5).overflow_hidden().flex_none()
+      .bg(a.focused ? t.selected : t.popover)
+      .hover(s => s.bg(a.focused ? t.selected : t.raised)).cursor_pointer()
       .tooltip([a.space_name, detail, machine].filter(Boolean).join(" · "))
       .on_hover((over, cx) => {
         if (over) this.hovered = a.address;
@@ -239,8 +249,8 @@ export class AgentList {
         cx.notify();
       })
       .on_click(() => run("pane.focus", { pane: this.kodr.viewOf(a) }))
-      .child(top)
-      .when(Boolean(stage), el => el.child(stage));
+      .child(holder(t, a.status))
+      .child(v_flex().flex_1().min_w(0).px(9).when(Boolean(stage), el => el.pb(7)).child(top).when(Boolean(stage), el => el.child(stage)));
   }
 
   subRow(t, parent, { terminal: k, status, lines }, shown, listed, byPriority) {

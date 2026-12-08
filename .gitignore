@@ -3,3 +3,9 @@ mod/*/gpui-kit.d.ts
 mod/*/jsconfig.json
 browser/mod/*/gpui-kit.d.ts
 browser/mod/*/jsconfig.json
+
+# impeccable runtime (decision pages, review captures, hook cache)
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/hook.cache.json

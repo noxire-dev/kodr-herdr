@@ -5,7 +5,7 @@
 // Props from the app: { pane, terminal }. Command: "kodr-pane.toggle" switches the focused pane.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, agents, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared, shared } from "herdr";
+import { panes, terminals, agents, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared, shared, settings } from "herdr";
 import { attention, allowed, canChat, titleOf } from "./attention.js";
 
 const CHAT = "kodr-chat";
@@ -307,9 +307,14 @@ export default class KodrPane extends View {
         .child(svg("mods/kodr-pane/unzoom.svg").size(12))
         .child(`Zoomed · ${panes().filter((o) => o.tab === p.tab).length} panes`)))
       .child(div().flex_1().truncate().text_color(t.dim).child(branch ? `${folder(cwd)} · ${branch}` : folder(cwd)))
-      .when(st === "working", (el) => el.child(svg("mods/kodr-pane/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-      .when(st === "blocked", (el) => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
-      .when(st === "done", (el) => el.child(div().size(7).flex_none().rounded(4).bg(t.done)))
+      // The strip's stamp, as the chat and the Agents list draw it: solid while working or waiting on you, a tint once done.
+      .when(["working", "blocked", "done"].includes(st), (el) => {
+        const tone = { working: t.working, blocked: t.blocked, done: t.done }[st], solid = st !== "done";
+        return el.child(h_flex().flex_none().px(6).h(18).gap(5).items_center().rounded(3).bg(solid ? tone : tone + "24")
+          .font_family(settings().font_family ?? "monospace").text_size(10.5).font_semibold().text_color(solid ? t.background : tone)
+          .when(st === "working", (b) => b.child(svg("mods/kodr-pane/spinner.svg").size(10).text_color(t.background).spin(900)))
+          .child({ working: "WORKING", blocked: "NEEDS YOU", done: "DONE" }[st]));
+      })
       .when(this.hovered, (el) => el
         .child(this.button(t, `kp-r-${pane}`, "split-right", () => run("pane.split", { direction: "right", pane })))
         .child(this.button(t, `kp-d-${pane}`, "split-down", () => run("pane.split", { direction: "down", pane })))

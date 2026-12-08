@@ -33,12 +33,13 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   (`[Image #1]`) stays in the terminal, since its text alone loses the attachment; the chat's message goes after it.
 - While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
   **Queue | Steer** switch says; Ctrl+Enter does the other.
-- The chat answers what Claude is doing and what came of it. The latest message gets a **Now** block: a state line
-  (WORKING, NEEDS YOU, DONE or STOPPED, with time and steps), then one big line. Working: what it's doing right now
+- The chat answers what Claude is doing and what came of it. Every turn is a strip whose holder end carries its state (WORKING, NEEDS
+  YOU, DONE or STOPPED) with its number, time, elapsed and steps; the same holder marks each agent in the sidebar and the
+  pane header's stamp. The latest message and its turn are the **Now** strip: your message, then one big line. Working: what it's doing right now
   ("Running npm test"), its latest reason under it, and the steps so far as one quiet line. Needs you: the question and
   its card. Done: the answer's first sentence as a headline, the rest under it, the files it changed with a bar each,
   checks, checkpoint, Copy and Review →. **trace ›** opens every step (the full log, diffs included). Each exchange
-  before the latest is one row, what you asked and what came of it; a click opens it in full.
+  before the latest is a thin strip, what you asked and what came of it; a click opens it in full.
   The thread anchors on your latest message: sending one (or opening the chat) brings it to the top with the Now block
   under it, and the view holds still while the reply grows. There's room under the last turn so a short reply still
   sits at the top.
