@@ -90,7 +90,13 @@ export async function serve(key, cwd, opts = {}, query) {
   fs.mkdirSync(inbox, { recursive: true });
   let live = { pid: process.pid, cwd, state: "starting", partial: "", asking: 0, mode: opts.mode, session: opts.resume, at: Date.now() };
   let dirty = false, flushTimer = null;
-  const flush = () => { flushTimer = null; if (dirty) { dirty = false; writeJson(path.join(dir, "live.json"), { ...live, at: Date.now() }); } };
+  // A failed write never takes the session down: it tries again on the next flush.
+  const flush = () => {
+    flushTimer = null;
+    if (!dirty) return;
+    dirty = false;
+    try { writeJson(path.join(dir, "live.json"), { ...live, at: Date.now() }); } catch { dirty = true; flushTimer ??= setTimeout(flush, 100); }
+  };
   // Streamed text arrives in many small pieces: one write per 100 ms is enough for the chat.
   const set = (patch, now = false) => { live = { ...live, ...patch }; dirty = true; if (now) flush(); else flushTimer ??= setTimeout(flush, 100); };
   set({}, true);
@@ -325,6 +331,18 @@ async function selfCheck() {
   assert.equal(starts.length, 0, "only a message restarts it");
   send(k, { type: "message", text: "again" }, (...a) => starts.push(a));
   assert.deepEqual(starts, [[k, [home, "--resume", "s1", "--mode", "plan"]]]);
+  // Windows: a rename over a file someone is reading (the chat polls live.json) fails with EPERM for a moment.
+  // The write waits it out instead of throwing (it used to kill the daemon mid-reply); held for good, it writes in place.
+  const real = fs.renameSync, f2 = path.join(home, "busy.json");
+  let fails = 3;
+  fs.renameSync = (...x) => { if (fails-- > 0) throw Object.assign(new Error("EPERM"), { code: "EPERM" }); return real(...x); };
+  writeJson(f2, { n: 1 });
+  assert.deepEqual(readJson(f2), { n: 1 });
+  fs.renameSync = () => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); };
+  writeJson(f2, { n: 2 });
+  fs.renameSync = real;
+  assert.deepEqual(readJson(f2), { n: 2 });
+  assert.deepEqual(fs.readdirSync(home).filter((x) => x.endsWith(".tmp")), []);
   fs.rmSync(home, { recursive: true, force: true });
   console.log("kodr-agent: ok");
 }

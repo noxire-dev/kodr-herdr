@@ -145,6 +145,17 @@ export default class KodrChat extends View {
       this.tick(cx);
     });
     cx.timer.every(1000, (cx) => this.tick(cx));
+    // The second step of anchoring on your latest message (see render).
+    // Fires once the first step has landed (the view is at its end), so the two requests never share a layout.
+    cx.timer.every(40, (cx) => {
+      if (!this.anchorStep) return;
+      const o = this.scroll.offset(), v = this.scroll.viewport_size(), c = this.scroll.content_size();
+      if (o.y + v.height < c.height - 1 && ++this.anchorWait < 12) return;
+      this.anchorStep = false;
+      this.anchorWait = 0;
+      this.anchorFire = true;
+      cx.notify();
+    });
     // A chat-only session streams its reply into live.json: read just that, four times a second, while it works.
     cx.timer.every(250, (cx) => {
       const sdk = this.view?.sdk, t = this.target;
@@ -156,7 +167,7 @@ export default class KodrChat extends View {
           if (l && this.target === t && this.view?.sdk && (l.partial !== this.view.sdk.partial || l.state !== this.view.sdk.state || (l.asking ?? 0) !== this.view.sdk.asking)) {
             if (l.state !== this.view.sdk.state || (l.asking ?? 0) !== this.view.sdk.asking) this.dirty = true; // a turn or a card began or ended: the rows change too
             this.view.sdk = { ...this.view.sdk, state: l.state, partial: l.partial || "", asking: l.asking ?? 0 };
-            if (this.follow) this.stick = true;
+            // No scroll: the thread holds still on your latest message while the reply streams in under it.
             cx.notify();
           }
         } catch {} finally { this.streaming = false; }
@@ -254,7 +265,7 @@ export default class KodrChat extends View {
         if (!next.none && this.target === t) {
           next.mode ??= this.view?.mode ?? null; // a dialog hides the status line: keep the last mode
           const last = JSON.stringify(next.rows.at(-1)), prev = JSON.stringify(this.view?.rows?.at(-1));
-          if (last !== prev || next.rows.length !== this.view?.rows?.length) { if (this.follow) this.stick = true; else this.unseen = true; }
+          if (last !== prev || next.rows.length !== this.view?.rows?.length) { if (!this.follow) this.unseen = true; }
           const before = this.view?.session === next.session ? this.view.rows.length : null;
           if (before != null && next.rows.length > before) {
             this.newFrom = before;
@@ -1226,7 +1237,7 @@ export default class KodrChat extends View {
       .child(div().text_color(tone).child({ working: "WORKING", needs: "NEEDS YOU", done: item?.end ? "DONE" : "STOPPED" }[state]))
       .when(Boolean(facts), (el) => el.child(div().text_color(t.dim).child(`· ${facts}`)));
     const big = (...kids) => h_flex().w_full().gap(10).items_center().flex_wrap().text_size(ts(24)).line_height(`${Math.round(32 * zoom())}px`)
-      .font_weight(500).text_color(t.ansi15 ?? t.foreground).children(kids);
+      .font_weight(500).text_color(t.ansi15 ?? t.foreground).children(kids.filter(Boolean));
     const chip = (text, code) => div().min_w(0).max_w_full().truncate().when(code, (el) => el.font_family(codeFont()).text_size(ts(17)).px(8).rounded(4).bg(t.hover))
       .child(text);
     const trail = trace && work.length ? this.rail(t, this.work(work, t, live)) : null;
@@ -1537,9 +1548,23 @@ export default class KodrChat extends View {
     // Deft's block caret, pulsing natively.
     // Just sent, no turn yet: the live block on its own.
     if (status === "working" && !this.liveShown) items.push(["working", this.nowView(null, t, true)]);
-    items.push(["bottom", div().id("bottom").h(16)]);
+    // Room under the last turn, a window tall, so your latest message can sit at the top of the view however short
+    // the reply under it is (see the anchor below).
+    const vh = this.scroll.viewport_size().height, hasMsg = items.some(([k]) => /^[up][0-9]/.test(k));
+    items.push(["bottom", div().id("bottom").h(hasMsg ? Math.max(16, Math.round(vh) - 48) : 16)]);
     if (this.seekRow != null && this.itemOfRow.has(this.seekRow)) { this.scroll.scroll_to_item(this.itemOfRow.get(this.seekRow)); this.seekRow = null; this.stick = false; }
-    if (this.stick) { this.scroll.scroll_to_item(items.length - 1); this.stick = false; }
+    // The thread anchors on your latest message, not on the bottom: the Now block under it is what you came for. A new
+    // message (or a jump) brings it to the top; then the thread holds still as the answer grows below it.
+    // scroll_to_item scrolls the least it can, so a message above the view lands at the top only when coming from below:
+    // first the bottom, then (a frame later, from the timer) the message.
+    const anchor = items.findLastIndex(([k]) => /^[up][0-9]/.test(k)), aKey = anchor >= 0 ? items[anchor][0] : null;
+    if (this.anchorFire) { if (anchor >= 0) this.scroll.scroll_to_item(anchor); this.anchorFire = false; }
+    else if (this.stick || (aKey && aKey !== this.anchored)) {
+      this.scroll.scroll_to_item(items.length - 1);
+      if (anchor >= 0) { this.anchorStep = true; this.anchorWait = 0; }
+      this.anchored = aKey;
+      this.stick = false;
+    }
     return v_flex().id("kodr-chat").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(ts(14.5)).line_height(`${Math.round(24 * zoom())}px`).when(Boolean(chatFont()), (el) => el.font_family(chatFont()))
       .on_drop((e, cx) => this.drop(e.paths, cx))
       // Ctrl+F from anywhere in the chat (the message box, the find box) opens find, or goes back to it.

@@ -39,6 +39,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   its card. Done: the answer's first sentence as a headline, the rest under it, the files it changed with a bar each,
   checks, checkpoint, Copy and Review →. **trace ›** opens every step (the full log, diffs included). Each exchange
   before the latest is one row, what you asked and what came of it; a click opens it in full.
+  The thread anchors on your latest message: sending one (or opening the chat) brings it to the top with the Now block
+  under it, and the view holds still while the reply grows. There's room under the last turn so a short reply still
+  sits at the top.
 - An earlier exchange, opened, reads like the terminal folds it: your message, one "Worked for 1m 32s · 6 tool
   calls · 2 edits ›" line holding the turn's narration, thinking and tool calls (click to open), the answer, and a
   receipt with Review →. Longer text Claude wrote between steps (two lines or more, or 160 characters) stays
