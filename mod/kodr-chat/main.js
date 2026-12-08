@@ -1282,9 +1282,10 @@ export default class KodrChat extends View {
   composer(t, status) {
     const busy = status === "working" || status === "blocked";
     const mode = this.modeBusy ?? this.view?.mode, m = modeOf(mode);
-    return v_flex().w_full().max_w(MAX_W)
-      .when(Boolean(this.menu) && !this.modeMenu, (el) => el.child(this.menuView(t)))
-      .when(this.modeMenu, (el) => el.child(this.modeMenuView(t)))
+    // Menus float over the transcript, pinned to the top of the composer: opening one moves nothing.
+    const menu = this.modeMenu ? this.modeMenuView(t) : this.menu ? this.menuView(t) : null;
+    return v_flex().w_full().max_w(MAX_W).relative()
+      .when(Boolean(menu), (el) => el.child(v_flex().absolute().bottom_full().left_0().right_0().pb(14).child(menu)))
       .when(Boolean(this.yap) && !this.menu && !this.modeMenu, (el) => el.child(yapStrip(this, t)))
       .when(Boolean(this.view?.todos?.length) && !this.menu && !this.modeMenu, (el) => el.child(todosPanel(this, this.view.todos, t)))
       // A panel covers Claude's input in the terminal (/cost, /model, a menu) and waits for keys the chat can't show.
