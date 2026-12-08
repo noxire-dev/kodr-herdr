@@ -62,7 +62,7 @@ function appIcon(program, size, t) {
 
 function mark(t, status, compact = false) {
   if (status === "blocked") return h_flex().h(18).px(compact ? 4 : 6).flex_none().items_center().justify_center().rounded(5)
-    .bg(t.blocked + "26").text_color(t.blocked).text_size(10.5).font_semibold().child(compact ? "!" : "Needs you");
+    .bg(t.blocked + "26").text_color(t.blocked).text_size(11.5).font_semibold().child(compact ? "!" : "Needs you");
   const slot = h_flex().w(14).flex_none().items_center().justify_center();
   if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
   const dot = div().size(7).rounded_full();
@@ -76,10 +76,10 @@ function holder(t, status) {
   const tone = { blocked: t.blocked, working: t.working, done: t.done }[status];
   const solid = status === "blocked" || status === "working";
   const h = v_flex().w(24).flex_none().items_center().pt(9).bg(!tone ? t.hover : solid ? tone : tone + "24");
-  if (status === "blocked") return h.child(div().text_size(12).line_height("14px").font_semibold().text_color(t.background).child("!"));
-  if (status === "working") return h.child(svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.background).spin(900));
-  const dot = div().mt(3).size(7).rounded_full();
-  return h.child(status === "done" ? dot.bg(t.done) : dot.border(1.5).border_color(t.idle ?? t.dim));
+  // Drawn marks, no glyphs: "!" as a bar and a dot; the working holder breathes (the only thing that moves).
+  if (status === "blocked") return h.pt(8).gap(2).child(div().w(2).h(7).rounded(1).bg(t.background)).child(div().size(2).rounded_full().bg(t.background));
+  if (status === "working") return h.loop("opacity", { from: 0.7, to: 1, period: 1600 }).child(div().mt(3).size(6).rounded_full().bg(t.background));
+  return status === "done" ? h : h.child(div().mt(3).size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim));
 }
 
 // Agent address -> helpers folded (true) or shown (false), as the person last chose. Read fresh

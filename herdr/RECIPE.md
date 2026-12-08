@@ -17,13 +17,13 @@ sheet on a darker `#111317` frame; no status row (agent counts sit in the Agents
 - **Sidebar, 268px**, folds to a rail: herdr's `sheet-side` search row, Spaces and footer, with **Agents**
   (`kodr-agents`) in between. It is sheet-side's agents list plus chat-only sessions and a second line under each
   agent: the task its Claude has in progress, else its `yap doing` line, with "2/5" for its task list. Each agent is a
-  strip: a 24px holder end (solid amber with a spinner while working, solid red "!" when it needs you, a blue tint with a
-  dot once done, grey when idle), then its name, age and stage.
+  strip: a 24px holder end (solid amber with a breathing dot while working, solid red "!" when it needs you, a blue tint
+  once done, grey when idle), then its name, age and stage.
 - **Tab bar, 46px** (`kodr-tabs`): sheet-tabs (the active tab joins the sheet) plus **Mission** and **Browser**
   buttons before the window buttons.
 - **Panes**: a 32px header (`kodr-pane`, always shown) colored like the program when it paints its own background:
   the program's icon and name, a **Terminal | Chat** switch on Kodr terminals (or **Open in terminal** on a chat),
-  the folder and branch, then the state as a mono stamp (WORKING on solid amber with a spinner, NEEDS YOU on solid red,
+  the folder and branch, then the state as a mono stamp (WORKING on solid amber, breathing, NEEDS YOU on solid red,
   DONE on a blue tint). Split, zoom and close show on hover.
 - **Side panel**, 420px, hidden until asked for: shipped `files`, `changes` and **Mission** (`kodr-mission`).
 - **The chat** (`kodr-chat`) is a centered column 960px at most, built around **Now**: the latest message and what
