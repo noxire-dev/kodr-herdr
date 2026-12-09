@@ -779,7 +779,17 @@ export default class KodrChat extends View {
     this.modelSet = { id, was: this.view?.model ?? null };
     cx.spawn(async (cx) => {
       if (this.sdk()) await this.agent(t, { type: "model", model: id === "default" ? "" : id });
-      else await hc(["send", t, `/model ${id}`]);
+      else {
+        await hc(["send", t, `/model ${id}`]);
+        // Mid-conversation Claude asks "Switch model?" (its cache is for the old one): the pick here was the answer, so
+        // confirm its highlighted "1. Yes, switch". Left open, it read as a panel the chat can't show.
+        for (let w = 0; w < 12; w++) {
+          await cx.sleep(250);
+          const screen = (await hc(["read", t]).catch(() => null))?.stdout ?? "";
+          if (/Switch model\?/.test(screen) && /❯\s*1\.\s*Yes/.test(screen)) { await hc(["keys", t, "enter"]); break; }
+          if (/(Set|Kept) model to/.test(screen.split("\n").slice(-12).join("\n"))) break;
+        }
+      }
       this.dirty = true;
       cx.notify();
     });
