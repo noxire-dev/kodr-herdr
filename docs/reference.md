@@ -73,6 +73,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   Esc closes. From a script: `kodr-chat.compose:<terminal>:<text>` and `kodr-chat.menu-down:<terminal>`. Claude's questions,
   plans and permission asks are cards; Allow/Deny/Answer here or in the terminal. The mode menu
   (`kodr-chat.modes`, or `kodr-chat.mode-<manual|acceptEdits|auto|plan|bypass>` for a key) switches Ask, Accept edits, Auto, Plan and Bypass. The same menu sets the chat's **Text size** (Small, Medium, Large) and **Font** (Zed, the default: Zed's IBM Plex Sans with Lilex for code, shipped in `mod/kodr-chat/fonts/`; Herdr; System; Mono: your terminal font), for every chat (`kodr-chat.size-<s|m|l>`, `kodr-chat.font-<zed|default|system|mono>`).
+  The model token opens the model menu (`kodr-chat.model`, or `kodr-chat.model-<default|claude-opus-5-5|…>`): Default, Fable, Opus, Sonnet,
+  Haiku. A chat-only session switches with the SDK's `setModel` (this session only); a terminal session gets `/model <id>`, which
+  Claude also saves as the default for new sessions.
   Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply (on hover); an open tool shows
   Copy on its command. New rows fade in; scrolled up, the chat stays put and offers Jump to latest.
   Claude's thinking, which the terminal shows and which often carries its progress notes, is a muted line among the

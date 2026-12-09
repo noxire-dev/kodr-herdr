@@ -90,8 +90,14 @@ function readable(c, fg, bg) {
   return fg;
 }
 
+// The model menu's choices: what /model <id> (or the SDK's setModel) takes. "default" is the account's own.
+const MODELS = [["default", "default", "your account's default"], ["claude-fable-5-2", "fable 5.2", "most capable"],
+  ["claude-opus-5-5", "opus 5.5", "deep work, strong coding"], ["claude-sonnet-5-5", "sonnet 5.5", "fast, most everyday work"],
+  ["claude-haiku-5-5", "haiku 5.5", "fastest, quick tasks"]];
+
 const modelName = (m) => {
-  if (!m) return "Model"; // none in the transcript yet; a click still opens /model
+  if (!m) return "Model"; // none in the transcript yet
+  if (m === "default") return "Default";
   const [fam, ...v] = m.replace(/^claude-/, "").replace(/-\d{8}$/, "").split("-");
   return `${fam[0].toUpperCase()}${fam.slice(1)} ${v.join(".")}`.trim();
 };
@@ -222,6 +228,8 @@ export default class KodrChat extends View {
           else this.findStep(verb === "find-next" ? 1 : -1, cx);
         }
         else if (c === "opts") { this.modeMenu = this.modeMenu === "opts" ? false : "opts"; this.menu = null; cx.notify(); }
+        else if (c === "model") { this.modeMenu = this.modeMenu === "model" ? false : "model"; this.menu = null; cx.notify(); }
+        else if (c.startsWith("model-") && MODELS.some(([id]) => id === c.slice(6))) this.setModel(c.slice(6), cx);
         else if (c === "modes") { this.modeMenu = this.modeMenu === "modes" ? false : "modes"; this.menu = null; cx.notify(); }
         else if (c.startsWith("mode-") && modeOf(c.slice(5))) this.setMode(c.slice(5), cx);
       }
@@ -759,6 +767,45 @@ export default class KodrChat extends View {
   // A chat-only session (feed/kodr-agent.mjs runs its Claude through the SDK): no terminal to type into.
   sdk() {
     return Boolean(this.view?.sdk);
+  }
+
+  // The model menu's pick: the SDK's setModel, or /model <id> typed into Claude's terminal. The token shows the pick until
+  // the transcript names a model again (Claude's next reply).
+  setModel(id, cx) {
+    const t = this.target;
+    this.modeMenu = false;
+    cx.notify();
+    if (!t) return;
+    this.modelSet = { id, was: this.view?.model ?? null };
+    cx.spawn(async (cx) => {
+      if (this.sdk()) await this.agent(t, { type: "model", model: id === "default" ? "" : id });
+      else await hc(["send", t, `/model ${id}`]);
+      this.dirty = true;
+      cx.notify();
+    });
+  }
+
+  // The model the token shows: a pick waits for the transcript to move off the model it had.
+  shownModel() {
+    const m = this.view?.model ?? null;
+    if (this.modelSet && m !== this.modelSet.was) this.modelSet = null;
+    return this.modelSet?.id ?? m;
+  }
+
+  modelMenuView(t) {
+    const cur = this.shownModel();
+    return this.popover("model-menu", t, 360, true)
+      // Claude's /model in a terminal also saves the pick as the default for new sessions; the SDK's setModel doesn't.
+      .child(this.popHead(t, this.sdk() ? "model · this session" : "model · this session and new ones (as /model)"))
+      .children(MODELS.map(([id, label, desc]) => {
+        const on = id === cur || (cur && id !== "default" && cur.startsWith(id));
+        return h_flex().id(`md-${id}`).h(26).px(10).gap(8).items_center().cursor_pointer()
+          .when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+          .on_click((_e, cx) => this.setModel(id, cx))
+          .child(div().w(10).flex_none().text_color(t.accent).child(on ? "›" : ""))
+          .child(div().w(ts(92)).flex_none().whitespace_nowrap().text_color(t.foreground).child(label))
+          .child(div().flex_1().min_w(0).truncate().font_family(chatFont() ?? "sans-serif").text_size(ts(12)).text_color(t.dim).child(desc));
+      }));
   }
 
   agent(t, msg) {
@@ -1521,6 +1568,7 @@ export default class KodrChat extends View {
 
   modeMenuView(t) {
     if (this.modeMenu === "opts") return this.optsMenuView(t);
+    if (this.modeMenu === "model") return this.modelMenuView(t);
     const cur = this.view?.mode;
     return this.popover("mode-menu", t, 380)
       .child(this.popHead(t, "permissions · shift+tab cycles"))
@@ -1644,7 +1692,8 @@ export default class KodrChat extends View {
           .child(div().flex_1())
           .when(status === "working", (el) => el.child(this.enterSwitch(t)))
           .child(this.token("opts", t, "⋯", (cx) => { this.modeMenu = this.modeMenu === "opts" ? false : "opts"; this.menu = null; cx.notify(); }, null, this.modeMenu === "opts"))
-          .child(this.token("model", t, modelName(this.view?.model).toLowerCase() + " ▾", (cx) => this.insert("/model ", cx)))
+          .child(this.token("model", t, modelName(this.shownModel()).toLowerCase() + " ▾",
+            (cx) => { this.modeMenu = this.modeMenu === "model" ? false : "model"; this.menu = null; cx.notify(); }, null, this.modeMenu === "model"))
           .when(busy, (el) => el.child(this.token("stop", t, "■ stop", (cx) => this.interrupt(cx), t.blocked)))
           .when(!busy || Boolean(this.input.value().trim()), (el) => el.child(this.input.value().trim() || this.images.length
             ? div().id("send").h(22).px(9).flex().gap(5).items_center().rounded(4).cursor_pointer()
