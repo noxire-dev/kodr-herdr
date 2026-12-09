@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // What stage each agent is at, for the agents list (mod/kodr-agents):
-//   node feed/kodr-stages.mjs <terminal>...   → { "<terminal>": { stage, done, total } }
+//   node feed/kodr-stages.mjs <terminal>...   → { "<terminal>": { stage, done, total, waiting? } }
 // stage: the task Claude marked in progress (its activeForm), else the session's `yap doing` line, else null.
-// done/total: its task list (lib/tasks.mjs). A terminal with neither is left out.
+// done/total: its task list (lib/tasks.mjs). waiting: what a card waiting on the person asks ("Run npm install"), from
+// asks/<id>.req.json with no .end yet. A terminal with none of these is left out.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +17,29 @@ export function stageOf(tasks, doing) {
   const done = tasks.filter((x) => x.status === "completed").length;
   const stage = (now && (now.activeForm || now.content)) || doing || null;
   return stage || tasks.length ? { stage, done, total: tasks.length } : null;
+}
+
+/** A waiting card in a few words, for a sidebar row: what Claude wants to do. */
+export function waitingLine(req) {
+  const i = req?.input ?? {}, one = (x) => String(x ?? "").split("\n")[0].trim();
+  const cut = (x, n = 60) => (x.length > n ? x.slice(0, n - 1) + "…" : x);
+  const base = (p) => one(p).split(/[\\/]/).pop();
+  if (!req?.tool) return null;
+  if (req.tool === "AskUserQuestion") return cut(`Answer: ${one(i.questions?.[0]?.question) || "a question"}`);
+  if (req.tool === "ExitPlanMode") return "Review its plan";
+  if (req.tool === "Bash" || req.tool === "PowerShell") return cut(`Run ${one(i.command)}`);
+  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(req.tool)) return cut(`${req.tool === "Write" ? "Write" : "Edit"} ${base(i.file_path ?? i.notebook_path)}`);
+  if (req.tool === "WebFetch") return cut(`Fetch ${one(i.url)}`);
+  return cut(`Use ${req.tool.replace(/^mcp__[^_]+__/, "")}`);
+}
+
+/** The oldest card in a terminal's asks/ still waiting (a .req.json with no .end). */
+function waitingOf(t) {
+  const dir = path.join(terminalDir(t), "asks");
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return null; }
+  const id = names.filter((n) => n.endsWith(".req.json")).map((n) => n.slice(0, -9)).sort().find((x) => !names.includes(`${x}.end`));
+  return id ? waitingLine(readJson(path.join(dir, `${id}.req.json`), null)) : null;
 }
 
 /** `yap doing` per terminal, from the daemon (one call for every repo); {} when yap isn't running. */
@@ -44,6 +68,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     assert.deepEqual(stageOf([], "only yap"), { stage: "only yap", done: 0, total: 0 });
     assert.deepEqual(stageOf([T("a", "completed")], ""), { stage: null, done: 1, total: 1 });
     assert.equal(stageOf([], ""), null);
+    assert.equal(waitingLine({ tool: "Bash", input: { command: "npm install\nnpm test" } }), "Run npm install");
+    assert.equal(waitingLine({ tool: "Edit", input: { file_path: "C:\\repo\\src\\login.ts" } }), "Edit login.ts");
+    assert.equal(waitingLine({ tool: "Write", input: { file_path: "/repo/notes.md" } }), "Write notes.md");
+    assert.equal(waitingLine({ tool: "AskUserQuestion", input: { questions: [{ question: "Which port?" }] } }), "Answer: Which port?");
+    assert.equal(waitingLine({ tool: "mcp__herdr-browser__navigate", input: {} }), "Use navigate");
+    assert.equal(waitingLine({ tool: "Bash", input: { command: "x".repeat(80) } }).length, 60);
     console.log("kodr-stages: ok");
   } else {
     const doing = await doingByTerminal();
@@ -51,8 +81,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const t of process.argv.slice(2)) {
       if (!/^[\w.-]+$/.test(t)) continue;
       const s = readJson(path.join(terminalDir(t), "session.json"), null);
-      const st = stageOf(readTasks(s?.transcript), doing[t] ?? "");
-      if (st) out[t] = st;
+      const st = stageOf(readTasks(s?.transcript), doing[t] ?? ""), waiting = waitingOf(t);
+      if (st || waiting) out[t] = { ...(st ?? { stage: null, done: 0, total: 0 }), ...(waiting ? { waiting } : {}) };
     }
     // No process.exit: right after fetch() it trips a libuv assert on Windows.
     process.stdout.write(JSON.stringify(out));

@@ -879,10 +879,25 @@ export default class KodrChat extends View {
     let start = 0; // find numbers its marks across the reply's prose blocks
     return v_flex().id(`t${i}`).py(6).text_color(t.foreground)
       .children(splitBlocks(r.text).map((b, k) => {
+        if (b.kind === "images") return this.imageRow(`ir${i}-${k}`, b.items, t);
         if (b.kind !== "md") return this.codeBlock(`cb${i}-${k}`, b, t);
         const md = this.marked(escapeTags(b.text), i, start);
         if (this.findSet?.has(i)) start += countMarks(b.text, this.findQ);
         return TextView.markdown(`md${i}-${k}`, md).selectable();
+      }));
+  }
+
+  // Pictures Claude linked in its answer (screenshots of what it built): a wrapping row of thumbnails with captions,
+  // kept small (herdr evicts big decoded images); a click opens the full image in the system viewer.
+  imageRow(key, items, t) {
+    const win = window()?.platform === "windows";
+    return h_flex().id(key).my(8).gap(12).flex_wrap().items_start()
+      .children(items.map((it, k) => {
+        const p = it.path.replace(/^~(?=[\\/])/, home());
+        const open = () => exec(win ? "explorer" : "open", [win ? p.split("/").join("\\") : p]).catch(() => {});
+        return v_flex().id(`${key}-${k}`).gap(6).max_w(300).cursor_pointer().on_click(open)
+          .child(image(p).id(`${key}-i${k}`).h(160).max_w(300).rounded(6).border_1().border_color(t.input))
+          .when(Boolean(it.alt), (el) => el.child(div().max_w(300).truncate().font_family(codeFont()).text_size(ts(11.5)).text_color(t.dim).child(it.alt)));
       }));
   }
 
@@ -1219,7 +1234,8 @@ export default class KodrChat extends View {
     const done = (item?.work ?? []).filter((r) => r.kind === "tool" && r.state !== "running" && r.ask?.state !== "pending");
     const shown = done.slice(-4), more = done.length - shown.length;
     const base = (s) => { const q = (s ?? "").split("\n")[0].replace(/\\/g, "/"); return q.length > 48 ? (q.includes("/") ? "…/" + q.split("/").slice(-2).join("/") : q.slice(0, 47) + "…") : q; };
-    return h_flex().id(`sf${key}`).pt(8).gap(14).flex_wrap().items_center().font_family(codeFont()).text_size(ts(11.5)).text_color(t.dim)
+    // One line: the latest steps that fit, the oldest cut off rather than wrapping into a block.
+    return h_flex().id(`sf${key}`).pt(8).gap(14).overflow_hidden().items_center().font_family(codeFont()).text_size(ts(11.5)).text_color(t.dim)
       .when(more > 0, (el) => el.child(div().child(`${more} earlier`)))
       .children(shown.map((r) => {
         const failed = r.state === "error" && !r.ask?.declined;
@@ -1242,10 +1258,11 @@ export default class KodrChat extends View {
     const ms = live || !item ? (Number.isFinite(started) ? Date.now() - started : null) : item.end?.ms;
     const state = asks.length ? "needs" : live || !item ? "working" : "done";
     const tone = { working: t.working, needs: t.blocked, done: item?.end ? t.done : t.dim }[state];
-    const steps = item?.stats.tools ?? 0;
-    const facts = [dur(ms), steps ? `${steps} step${steps === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
     const word = { working: "WORKING", needs: "NEEDS YOU", done: item?.end ? "DONE" : "STOPPED" }[state];
-    const stamp = [word, ask?.n ? `T${ask.n}` : null, Number.isFinite(started) ? clock(started) : null, dur(ms), steps ? `${steps} step${steps === 1 ? "" : "s"}` : null];
+    // Working with no new step for a minute: say so, since elapsed time alone can't tell slow from stuck.
+    const lastStep = Math.max(...work.map((r) => Date.parse(r.at ?? "")).filter(Number.isFinite), started);
+    const quiet = state === "working" && Number.isFinite(lastStep) && Date.now() - lastStep > 60000 ? `no step ${dur(Date.now() - lastStep)}` : null;
+    const stamp = [word, ask?.n ? `T${ask.n}` : null, Number.isFinite(started) ? clock(started) : null, dur(ms), quiet];
     const big = (...kids) => h_flex().w_full().gap(10).items_center().flex_wrap().text_size(ts(24)).line_height(`${Math.round(32 * zoom())}px`)
       .font_weight(500).text_color(t.ansi15 ?? t.foreground).children(kids.filter(Boolean));
     const chip = (text, code) => div().min_w(0).max_w_full().truncate().when(code, (el) => el.font_family(codeFont()).text_size(ts(17)).px(8).rounded(4).bg(t.background))
@@ -1304,17 +1321,21 @@ export default class KodrChat extends View {
       .when(Boolean(trail), (el) => el.child(trail)));
   }
 
-  // A flight strip: the holder end in the state's colour carries the stamp (state word, T#, time, elapsed, steps),
-  // the body sits beside it. Solid for working and needs-you, a tint once done; tone null: a quiet holder (a stopped
-  // turn). The working holder breathes.
+  // A flight strip: the holder end in the state's colour carries the stamp (state word, T#, time, elapsed), the body
+  // sits beside it. The colour is only as tall as the stamp, so a long answer doesn't hang a column of paint; below it
+  // the holder's column is the strip's own stock. Solid for working and needs-you, a tint once done; tone null: a quiet
+  // holder (a stopped turn). While working, only the dot by the state word breathes.
   strip(id, t, tone, stamp, body, solid = false, breathe = false) {
     const [word, ...rest] = stamp;
-    const holder = v_flex().w(GUTTER).flex_none().px(12).py(16).gap(3).bg(!tone ? t.hover : solid ? tone : tone + "24")
-      .font_family(codeFont()).text_size(ts(11.5)).line_height(`${Math.round(16 * zoom())}px`).text_color(!tone ? t.muted : solid ? t.background : tintInk(t, tone))
-      .when(breathe, (el) => el.loop("opacity", { from: 0.7, to: 1, period: 1600 }))
-      .child(div().pb(4).font_weight(700).child(word))
+    const ink = !tone ? t.muted : solid ? t.background : tintInk(t, tone);
+    const block = v_flex().w_full().px(12).py(14).gap(3).rounded_br(6).bg(!tone ? t.hover : solid ? tone : tone + "24")
+      .font_family(codeFont()).text_size(ts(11.5)).line_height(`${Math.round(16 * zoom())}px`).text_color(ink)
+      .child(h_flex().pb(4).gap(6).items_center().font_weight(700)
+        .when(breathe, (el) => el.child(div().size(6).flex_none().rounded_full().bg(ink).loop("opacity", { from: 0.25, to: 1, period: 1400 })))
+        .child(word))
       .children(rest.filter(Boolean).map((x) => div().child(x)));
-    return h_flex().id(id).w_full().items_stretch().rounded(6).overflow_hidden().bg(t.raised).child(holder).child(body);
+    return h_flex().id(id).w_full().items_stretch().rounded(6).overflow_hidden().bg(t.raised)
+      .child(v_flex().w(GUTTER).flex_none().child(block)).child(body);
   }
 
   // Your message at the top of the latest strip: three lines of it, the rest on a click.

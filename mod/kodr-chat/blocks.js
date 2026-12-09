@@ -1,8 +1,16 @@
 // A reply's markdown, split at its fenced code blocks so each one can carry a Copy button.
 // No gpui imports: blocks.check.mjs runs it under Node.
 
-// → [{ kind: "md", text } | { kind: "code", lang, code, fence }]. A fence still open (Claude is
-// mid-reply) runs to the end. Fences indented inside a list item are split out too.
+// A line of nothing but local image links, ![caption](C:/shots/a.png), is drawn as pictures. Web URLs stay markdown.
+const IMG = /!\[([^\]]*)\]\(\s*<?((?:file:\/\/\/?)?(?:[A-Za-z]:[\\/]|\/|~[\\/])[^)>]*?\.(?:png|jpe?g|gif|webp|svg))>?\s*\)/gi;
+export function imageLine(line) {
+  const t = line.trim();
+  if (!t || t.replace(IMG, "").trim()) return null;
+  return [...t.matchAll(IMG)].map((m) => ({ alt: m[1].trim(), path: decodeURI(m[2].replace(/^file:\/\/\/?/i, "")) }));
+}
+
+// → [{ kind: "md", text } | { kind: "code", lang, code, fence } | { kind: "images", items: [{ alt, path }] }]. A fence
+// still open (Claude is mid-reply) runs to the end. Fences indented inside a list item are split out too.
 export function splitBlocks(md) {
   const out = [], lines = md.split("\n");
   let prose = [], code = null;
@@ -10,7 +18,11 @@ export function splitBlocks(md) {
   for (const line of lines) {
     if (!code) {
       const m = /^(\s*)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/.exec(line);
+      const pics = m ? null : imageLine(line);
       if (m) { flush(); code = { lang: m[3], fence: m[2], indent: m[1].length, body: [] }; }
+      // Pictures on consecutive lines (or split only by blank lines) make one row.
+      else if (pics && !prose.join("").trim() && out.at(-1)?.kind === "images") { prose = []; out.at(-1).items.push(...pics); }
+      else if (pics) { flush(); out.push({ kind: "images", items: pics }); }
       else prose.push(line);
       continue;
     }

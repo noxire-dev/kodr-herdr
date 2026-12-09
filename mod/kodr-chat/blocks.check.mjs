@@ -1,6 +1,6 @@
 // node mod/kodr-chat/blocks.check.mjs
 import assert from "node:assert/strict";
-import { splitBlocks, fenced } from "./blocks.js";
+import { splitBlocks, fenced, imageLine } from "./blocks.js";
 
 const kinds = (md) => splitBlocks(md).map((b) => b.kind).join(",");
 
@@ -89,3 +89,15 @@ assert.equal(inputShown(box("❯ ")), true);
 assert.equal(inputShown(box('❯ Try "x"')), true);
 assert.equal(inputShown(["  Usage", "  62%  Start fresh", "  ←/→ to switch · Esc to close"].join("\n")), false);
 console.log("inputShown: ok");
+
+// Local image links on their own lines become one row of pictures; web images and inline ones stay markdown.
+{
+  const b = splitBlocks("Kodr now uses Flight Strips.\n\n![Working](C:/shots/working.png)\n![Done](<C:/shots/done%20state.png>)\n\nThat's it.");
+  assert.deepEqual(b.map((x) => x.kind), ["md", "images", "md"]);
+  assert.deepEqual(b[1].items, [{ alt: "Working", path: "C:/shots/working.png" }, { alt: "Done", path: "C:/shots/done state.png" }]);
+  assert.equal(imageLine("![web](https://example.com/a.png)"), null);
+  assert.equal(imageLine("see ![x](C:/a.png) here"), null);
+  assert.deepEqual(imageLine("![a](/tmp/a.jpg) ![b](file:///C:/b.webp)"), [{ alt: "a", path: "/tmp/a.jpg" }, { alt: "b", path: "C:/b.webp" }]);
+  assert.deepEqual(splitBlocks("![a](C:/a.png)\n\n![b](C:/b.png)").map((x) => x.items?.length), [2]);
+  console.log("images: ok");
+}

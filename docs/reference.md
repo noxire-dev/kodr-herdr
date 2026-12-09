@@ -34,7 +34,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 - While Claude works, Enter steers (stops the current step and sends) or queues, as the composer's
   **Queue | Steer** switch says; Ctrl+Enter does the other.
 - The chat answers what Claude is doing and what came of it. Every turn is a strip whose holder end carries its state (WORKING, NEEDS
-  YOU, DONE or STOPPED) with its number, time, elapsed and steps; the same holder marks each agent in the sidebar and the
+  YOU, DONE or STOPPED) with its number, time and elapsed (and "no step 2m" when a working turn has
+  gone a minute without a new step); a sidebar row waiting on you says what it wants ("Run npm install"). A line of an
+  answer that is only local image links (`![caption](C:/shots/a.png)`) shows as thumbnails; a click opens the image; the same holder marks each agent in the sidebar and the
   pane header's stamp. The latest message and its turn are the **Now** strip: your message, then one big line. Working: what it's doing right now
   ("Running npm test"), its latest reason under it, and the steps so far as one quiet line. Needs you: the question and
   its card. Done: the answer's first sentence as a headline, the rest under it, the files it changed with a bar each,

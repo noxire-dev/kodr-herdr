@@ -281,7 +281,7 @@ export function feed(t) {
         else if (b.type === "thinking" && b.thinking?.trim()) rows.push({ kind: "thinking", text: clip(b.thinking.trim(), MAX_TEXT) });
         else if (b.type === "tool_use" && yapSay(b)) rows.push(yapSay(b));
         else if (b.type === "tool_use") {
-          const row = { kind: "tool", id: b.id, name: b.name, summary: summarize(b.input), state: "running", key: canon(b.input ?? {}) };
+          const row = { kind: "tool", id: b.id, name: b.name, summary: summarize(b.input), state: "running", key: canon(b.input ?? {}), at: l.timestamp };
           const diff = diffOf(b.name, b.input);
           if (diff) row.diff = diff;
           const more = detail(b.name, b.input);

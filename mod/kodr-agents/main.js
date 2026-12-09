@@ -101,12 +101,15 @@ export default class KodrAgents extends View {
   stageLine(t, a) {
     const st = this.stages?.[a.address];
     if (!st) return null;
+    // Waiting on you: what it wants ("Run npm install"), so the row says what to decide before you open it.
+    if (a.status === "blocked" && st.waiting) return h_flex().pl(22).text_size(11.5)
+      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(st.waiting));
     const text = st.stage ?? (st.total && st.done === st.total ? "All tasks done" : null);
     if (!text && !st.total) return null;
     const live = a.status === "working";
     return h_flex().pl(22).gap(6).items_center().text_size(11.5)
       .child(div().flex_1().min_w(0).truncate().text_color(live ? t.muted : t.dim).child(text ?? ""))
-      .when(st.total > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${st.done}/${st.total}`)));
+      .when(st.total > 0, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(`${st.done}/${st.total}`)));
   }
 
   // "Agents 12": the window has no status row to count them.

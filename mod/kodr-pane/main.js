@@ -310,9 +310,9 @@ export default class KodrPane extends View {
       // The strip's stamp, as the chat and the Agents list draw it: solid while working or waiting on you, a tint once done.
       .when(["working", "blocked", "done"].includes(st), (el) => {
         const tone = { working: t.working, blocked: t.blocked, done: t.done }[st], solid = st !== "done";
-        return el.child(h_flex().flex_none().px(7).h(20).items_center().rounded(3).bg(solid ? tone : tone + "24")
+        return el.child(h_flex().flex_none().px(7).h(20).gap(5).items_center().rounded(3).bg(solid ? tone : tone + "24")
           .font_family(settings().font_family ?? "monospace").text_size(11.5).font_semibold().text_color(solid ? t.background : t.foreground)
-          .when(st === "working", (b) => b.loop("opacity", { from: 0.7, to: 1, period: 1600 }))
+          .when(st === "working", (b) => b.child(div().size(6).rounded_full().bg(t.background).loop("opacity", { from: 0.25, to: 1, period: 1400 })))
           .child({ working: "WORKING", blocked: "NEEDS YOU", done: "DONE" }[st]));
       })
       .when(this.hovered, (el) => el

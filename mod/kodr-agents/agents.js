@@ -76,9 +76,9 @@ function holder(t, status) {
   const tone = { blocked: t.blocked, working: t.working, done: t.done }[status];
   const solid = status === "blocked" || status === "working";
   const h = v_flex().w(24).flex_none().items_center().pt(9).bg(!tone ? t.hover : solid ? tone : tone + "24");
-  // Drawn marks, no glyphs: "!" as a bar and a dot; the working holder breathes (the only thing that moves).
+  // Drawn marks, no glyphs: "!" as a bar and a dot; only the working dot breathes (the only thing that moves).
   if (status === "blocked") return h.pt(8).gap(2).child(div().w(2).h(7).rounded(1).bg(t.background)).child(div().size(2).rounded_full().bg(t.background));
-  if (status === "working") return h.loop("opacity", { from: 0.7, to: 1, period: 1600 }).child(div().mt(3).size(6).rounded_full().bg(t.background));
+  if (status === "working") return h.child(div().mt(3).size(6).rounded_full().bg(t.background).loop("opacity", { from: 0.25, to: 1, period: 1400 }));
   return status === "done" ? h : h.child(div().mt(3).size(7).rounded_full().border(1.5).border_color(t.idle ?? t.dim));
 }
 

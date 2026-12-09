@@ -18,25 +18,27 @@ sheet on a darker `#111317` frame; no status row (agent counts sit in the Agents
   (`kodr-agents`) in between. It is sheet-side's agents list plus chat-only sessions and a second line under each
   agent: the task its Claude has in progress, else its `yap doing` line, with "2/5" for its task list. Each agent is a
   strip: a 24px holder end (solid amber with a breathing dot while working, solid red "!" when it needs you, a blue tint
-  once done, grey when idle), then its name, age and stage.
+  once done, grey when idle), then its name, age and stage. A row waiting on you says what it wants instead of
+  its stage ("Run npm install", "Edit login.ts", "Answer: Which port?").
 - **Tab bar, 46px** (`kodr-tabs`): sheet-tabs (the active tab joins the sheet) plus **Mission** and **Browser**
   buttons before the window buttons.
 - **Panes**: a 32px header (`kodr-pane`, always shown) colored like the program when it paints its own background:
   the program's icon and name, a **Terminal | Chat** switch on Kodr terminals (or **Open in terminal** on a chat),
-  the folder and branch, then the state as a mono stamp (WORKING on solid amber, breathing, NEEDS YOU on solid red,
+  the folder and branch, then the state as a mono stamp (WORKING on solid amber with a breathing dot, NEEDS YOU on solid red,
   DONE on a blue tint). Split, zoom and close show on hover.
 - **Side panel**, 420px, hidden until asked for: shipped `files`, `changes` and **Mission** (`kodr-mission`).
 - **The chat** (`kodr-chat`) is a centered column 960px at most, built around **Now**: the latest message and what
   Claude is doing about it.
   - Every turn is a strip: a 92px holder end in the state's colour carrying the stamp in mono (state word, T#, time,
-    elapsed, steps), the strip's words on `#232831` beside it, 6px corners. Solid holders mean something is
+    elapsed, and "no step 2m" when a working turn has gone a minute without a new step); the colour is only as tall
+    as the stamp, the strip's words on `#232831` beside it, 6px corners. Solid holders mean something is
     happening or waiting on you; a finished strip's holder is a tint.
   - Earlier exchanges sit at the top as 36px strips: the holder (T1 and its time, a blue tint, red if a step failed),
     what you asked (muted), what came of it (the answer's first sentence), files changed, a chevron. A click opens the
     full flight log below the strip.
   - The Now strip holds your latest message (three lines, the rest on a click) and what Claude is doing about it.
-    WORKING: a solid `#e8a33d` holder that breathes, a 24px line with the verb in amber and its object in a mono chip
-    ("Running `npm test`"), Claude's latest narration, then the last four steps as one mono line (✓ read login.ts
+    WORKING: a solid `#e8a33d` holder with a breathing dot, a 24px line with the verb in amber and its object in a mono chip
+    ("Running `npm test`"), Claude's latest narration, then the latest steps that fit on one mono line (✓ read login.ts
     ✓ edit routes.ts +3 −1) ending in **trace ›**. NEEDS YOU: a solid `#e5534b` holder, "Can Claude run this?" and the
     card. DONE: a blue-tinted holder, the answer's first sentence as a 24px headline, the rest at 14.5px, the changed
     files (path, a 70px green/red bar, +/−), and a footer: checks, checkpoint, trace ›, Copy, Review →.
@@ -47,7 +49,9 @@ sheet on a darker `#111317` frame; no status row (agent counts sit in the Agents
     pulsing `#e8a33d` running, `#e5534b` failed or waiting on you, hollow for thinking and the turn's log line),
     the verb (read, edit, run, grep…), the object, and what came of it (+3 −1, failed). An edit shows its diff under
     its row. The first row is the turn's log line ("Worked for 44s · 4 tool calls"); it folds the steps when the turn ends.
-  - The answer is prose at 14.5px, 720px wide at most. A streaming reply ends on a blinking block caret.
+  - The answer is prose at 14.5px, 720px wide at most. A line of nothing but local image links
+    (`![caption](C:/shots/done.png)`) is drawn as a row of 160px thumbnails with captions; a click opens the image.
+    Kodr's SessionStart note tells Claude it can show screenshots of visible work this way. A streaming reply ends on a blinking block caret.
   - Each turn closes on a receipt: one bordered mono strip of segments, time · calls · files +/− (opens the list) ·
     checkpoint · checks · Review →, with copy and quote on hover.
   - The message box is the next strip: a grey holder with `›` and the number your message will get (blue while you
