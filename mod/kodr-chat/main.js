@@ -1588,7 +1588,6 @@ export default class KodrChat extends View {
     // page, which reads as a groove), raised surfaces for what holds your words (your message, the composer).
     const base = theme(), v = this.view;
     // One colour per meaning (Flight Strips): needs-you is red, working amber, done blue; dim text is lifted to read (4.5:1).
-    // and dim text is lifted to read (4.5:1).
     const t = { ...base, border: base.selected, surface: base.raised, dim: readable(base.dim, base.foreground, base.background) };
     const status = v ? this.status() : "idle";
     if (!v) {
