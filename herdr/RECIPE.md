@@ -18,7 +18,7 @@ sheet on a darker `#111317` frame; no status row (agent counts sit in the Agents
   (`kodr-agents`) in between. It is sheet-side's agents list plus chat-only sessions and a second line under each
   agent: the task its Claude has in progress, else its `yap doing` line, with "2/5" for its task list. Each agent is a
   strip: a 24px holder end (solid amber with a breathing dot while working, solid red "!" when it needs you, a blue tint
-  once done, grey when idle), then its name, age and stage. A row waiting on you says what it wants instead of
+  once done, grey when idle), then its name, age and stage. A row waiting on you says "Needs you" in red and what it wants instead of
   its stage ("Run npm install", "Edit login.ts", "Answer: Which port?").
 - **Tab bar, 46px** (`kodr-tabs`): sheet-tabs (the active tab joins the sheet) plus **Mission** and **Browser**
   buttons before the window buttons.
