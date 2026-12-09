@@ -9,7 +9,7 @@ import { icon, diffView, button, questionCard, planCard, todosPanel } from "./ca
 import { yapRow, yapStrip } from "./yap.js";
 import { crewRow } from "./crew.js";
 import { splitBlocks, fenced, keepLines, escapeTags } from "./blocks.js";
-import { turns, summary, headline, plain } from "./turns.js";
+import { turns, summary, headline, plain, mergeTurns } from "./turns.js";
 import { hits as findHits, findRe, markMarkdown, countMarks, MARK } from "./find.js";
 import { ts, zoom, chatFont, codeFont, SIZES, FONTS } from "./size.js";
 import { draftOf, clearKeys, dropImageKeys } from "./draft.js";
@@ -150,8 +150,8 @@ export default class KodrChat extends View {
     this.mods = {};
     this.prevValue = "";
     this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
-    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
-    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    this.input.on("focus", (_e, cx) => { this.typing = true; this.mods = {}; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.typing = false; this.mods = {}; cx.notify(); });
     cx.spawn(async (cx) => {
       this.config = JSON.parse((await readTextFile(`${root()}/config.json`).catch(() => null)) ?? "null");
       this.tick(cx);
@@ -237,6 +237,8 @@ export default class KodrChat extends View {
 
   // A chat opened by the pane switch shows its own agent; otherwise it follows focus.
   tick(cx) {
+    // The window lost focus: whatever modifiers were held are let go somewhere we cannot hear (see on_mouse_down below).
+    if (window()?.active === false) this.mods = {};
     if (!this.config) return;
     const t = props()?.terminal ?? focused()?.terminal;
     this.ticks++;
@@ -589,15 +591,21 @@ export default class KodrChat extends View {
   pickOption(id, qi, label, multi, cx) {
     const st = this.questionState(id), cur = st.sel.get(qi) ?? new Set();
     if (multi) { if (cur.has(label)) cur.delete(label); else cur.add(label); }
-    else { cur.clear(); cur.add(label); }
+    // Pick one: the pick replaces whatever was typed under "Something else".
+    else { cur.clear(); cur.add(label); st.other.delete(qi); }
     st.sel.set(qi, cur);
     cx.notify();
   }
 
-  otherAnswer(id, qi, cx) {
-    const st = this.questionState(id);
-    const input = InputState.new({ placeholder: "Your answer" });
-    input.on("change", (_e, cx) => cx.notify());
+  otherAnswer(r, qi, cx) {
+    const st = this.questionState(r.ask.id), q = r.detail?.questions?.[qi];
+    const input = InputState.new({ placeholder: "Your answer · Enter sends" });
+    // Typing an answer to a pick-one question replaces its pick; Enter answers once every question has one.
+    input.on("change", (_e, cx) => { if (!q?.multiSelect && input.value().trim()) st.sel.delete(qi); cx.notify(); });
+    input.on("submit", (_e, cx) => {
+      const qs = r.detail?.questions ?? [];
+      if (qs.every((_x, i) => (st.sel.get(i)?.size ?? 0) > 0 || st.other.get(i)?.value().trim())) this.answerQuestions(r, cx);
+    });
     st.other.set(qi, input);
     input.focus();
     cx.notify();
@@ -607,8 +615,9 @@ export default class KodrChat extends View {
   answerQuestions(r, cx) {
     const st = this.questionState(r.ask.id), qs = r.detail?.questions ?? [], answers = {};
     qs.forEach((q, i) => {
+      // Pick any: the picks and what was typed, together. Pick one: the typed answer replaced the pick.
       const typed = st.other.get(i)?.value().trim();
-      answers[q.question] = typed || [...(st.sel.get(i) ?? [])].join(", ");
+      answers[q.question] = [...(st.sel.get(i) ?? []), ...(typed ? [typed] : [])].join(", ");
     });
     this.answer(r.ask.id, { behavior: "allow", updatedInput: { questions: qs, answers } }, cx);
   }
@@ -941,13 +950,15 @@ export default class KodrChat extends View {
 
   // bare: the Now view already asks "Can Claude run this?" above the card, so no header of its own.
   permissionCard(r, t, mono, bare = false) {
-    return v_flex().my(6).max_w(760).rounded(6).border_1().border_color(t.blocked).bg(t.chrome).shadow_sm().overflow_hidden().when(bare, (el) => el.pt(10))
+    // Bare: inside the Now strip, whose red holder already says it waits on you: an inset well, the command in the ink.
+    return v_flex().my(6).max_w(760).rounded(6).overflow_hidden()
+      .when(!bare, (el) => el.border_1().border_color(t.blocked).bg(t.chrome).shadow_sm()).when(bare, (el) => el.pt(10).bg(t.background))
       .when(!bare, (el) => el.child(h_flex().px(12).py(9).gap(8).items_center()
         .child(svg(icon("shield")).size(14).flex_none().text_color(t.blocked))
         .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child(`Allow ${TOOL_VERB[r.name] ?? r.name}?`))))
       .child(r.diff
         ? v_flex().border_t(1).border_color(t.input).child(div().px(10).py(6).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary)).child(diffView(r.diff, t, mono))
-        : div().px(12).pb(10).font_family(mono).text_size(ts(13)).text_color(t.muted).child(r.summary))
+        : div().px(12).pb(10).font_family(mono).text_size(ts(bare ? 14 : 13)).text_color(bare ? t.foreground : t.muted).child(r.summary))
       .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.input)
         .child(button(`allow-${r.id}`, "Allow", t, "primary", (cx) => this.answer(r.ask.id, ALLOW, cx)))
         .child(button(`deny-${r.id}`, "Deny", t, "plain", (cx) => this.answer(r.ask.id, DENY, cx)))
@@ -1251,7 +1262,7 @@ export default class KodrChat extends View {
 
   // The latest turn: a kicker (state · time · steps), one big line, and what's under it for that state.
   // item null: a message just sent, no turn in the transcript yet.
-  nowView(item, t, live, ask = null) {
+  nowView(item, t, live, ask = null, fold = null) {
     const work = item?.work ?? [], asks = item?.asks ?? [];
     const key = item ? `tr${item.at}` : "tr-new", trace = this.unfolded || this.open.has(key) || work.some((r) => r._i === this.curRow());
     const started = item && this.rowsCache?.[item.at - 1]?.kind === "user" ? Date.parse(this.rowsCache[item.at - 1].at ?? "") : NaN;
@@ -1272,7 +1283,7 @@ export default class KodrChat extends View {
     const box = body;
     // Solid holders only where something is happening or waiting on you; a finished strip's holder is a tint.
     const wrap = (b) => div().id(`now${key}`).pt(6)
-      .child(this.strip(`st${key}`, t, state === "done" && !item?.end ? null : tone, stamp, b, state !== "done", state === "working"));
+      .child(this.strip(`st${key}`, t, state === "done" && !item?.end ? null : tone, stamp, b, state !== "done", state === "working", fold));
 
     if (state === "needs") {
       const r = asks[0];
@@ -1325,7 +1336,7 @@ export default class KodrChat extends View {
   // sits beside it. The colour is only as tall as the stamp, so a long answer doesn't hang a column of paint; below it
   // the holder's column is the strip's own stock. Solid for working and needs-you, a tint once done; tone null: a quiet
   // holder (a stopped turn). While working, only the dot by the state word breathes.
-  strip(id, t, tone, stamp, body, solid = false, breathe = false) {
+  strip(id, t, tone, stamp, body, solid = false, breathe = false, fold = null) {
     const [word, ...rest] = stamp;
     const ink = !tone ? t.muted : solid ? t.background : tintInk(t, tone);
     const block = v_flex().w_full().px(12).py(14).gap(3).rounded_br(6).bg(!tone ? t.hover : solid ? tone : tone + "24")
@@ -1333,9 +1344,13 @@ export default class KodrChat extends View {
       .child(h_flex().pb(4).gap(6).items_center().font_weight(700)
         .when(breathe, (el) => el.child(div().size(6).flex_none().rounded_full().bg(ink).loop("opacity", { from: 0.25, to: 1, period: 1400 })))
         .child(word))
-      .children(rest.filter(Boolean).map((x) => div().child(x)));
+      .children(rest.filter(Boolean).map((x) => div().child(x)))
+      // An opened earlier exchange: the stamp folds it back to its row.
+      .when(Boolean(fold), (el) => el.child(h_flex().pt(6).gap(4).items_center().child(svg(icon("chevron-up")).size(10)).child("fold")));
     return h_flex().id(id).w_full().items_stretch().rounded(6).overflow_hidden().bg(t.raised)
-      .child(v_flex().w(GUTTER).flex_none().child(block)).child(body);
+      .child(v_flex().id(`${id}h`).w(GUTTER).flex_none().child(block)
+        .when(Boolean(fold), (el) => el.cursor_pointer().on_click((_e, cx) => fold(cx))))
+      .child(body);
   }
 
   // Your message at the top of the latest strip: three lines of it, the rest on a click.
@@ -1423,34 +1438,41 @@ export default class KodrChat extends View {
       const rs = [e.u.i, ...e.turns.flatMap(rowsOf)];
       const open = this.unfolded || this.open.has(`ex${e.u.i}`) || rs.some((i) => this.findSet?.has(i));
       const tns = e.turns.filter((x) => x.kind === "turn");
+      // Opened, an exchange is the same card the latest turn gets once done (your message, the headline answer, the
+      // files, checks, Review); its holder folds it back to the row. A turn before any message keeps no card of its own.
+      const first = tns[0], fold = (cx) => this.toggle(`ex${e.u.i}`, cx);
       push(`x${e.u.i}`, v_flex().w_full().pb(4).when(k === ex.length - 1, (el) => el.pb(14))
-        .child(this.earlierRow(e.u, tns, t, this.userNo.get(e.u.i), open))
-        .when(open, (el) => el.pb(10).child(div().pt(2).child(this.strip(`xs${e.u.i}`, t, tns.at(-1)?.end || tns.at(-1)?.answer ? t.done : null, [""],
-          v_flex().flex_1().min_w(0).px(22).py(14).gap(8).child(this.askView({ row: e.u.row, i: e.u.i }, t))
-            .children(e.turns.map((x) => x.kind === "turn" ? this.turnView(x, t, false, 0) : aside(x))))))), false, rs);
+        .when(!open || !first, (el) => el.child(this.earlierRow(e.u, tns, t, this.userNo.get(e.u.i), open)))
+        .when(open && Boolean(first), (el) => el.pb(10).gap(4).children(e.turns.map((x) => x.kind !== "turn" ? aside(x)
+          : this.nowView(x, t, false, x === first ? { row: e.u.row, i: e.u.i, n: this.userNo.get(e.u.i) } : null, x === first ? fold : null)))), false, rs);
     });
     // The latest message and what Claude is doing about it: the message rides at the top of the Now strip; its own
     // item stays (empty) as the anchor the view scrolls to.
+    // Every turn after it is one strip (mergeTurns): a Stop hook that sends Claude on makes a second turn, which must not
+    // fall back to another look or split the Now strip in two. While Claude works the strip is live, even when the last
+    // thing in the transcript is the hook's note or the end of the turn before it.
     let ask = null;
+    const now = [];
     for (let n = Math.max(cur, 0); n < items.length; n++) {
       const x = items[n];
       if (x.kind === "user") {
-        const carried = n === cur && lastTurn > n;
+        const carried = n === cur && (lastTurn > n || working);
         if (carried) ask = { row: x.row, i: x.i, n: this.userNo.get(x.i) };
         push(`u${x.i}`, carried ? div().h(12) : this.user(x.row, x.i, t), false, rowsOf(x));
-        continue;
-      }
-      if (x.kind === "aside") { push(`a${x.i}`, aside(x), x.i >= this.newFrom, rowsOf(x)); continue; }
-      const live = working && n === lastTurn && !x.end && n === items.length - 1;
-      push(`t${x.at}`, n === lastTurn ? this.nowView(x, t, live, ask) : this.turnView(x, t, live), x.at >= this.newFrom, rowsOf(x));
+      } else if (x.kind === "aside") push(`a${x.i}`, aside(x), x.i >= this.newFrom, rowsOf(x));
+      else now.push(x);
+    }
+    if (now.length) {
+      const x = mergeTurns(now);
+      push(`t${x.at}`, this.nowView(x, t, working, ask), now.at(-1).at >= this.newFrom && x.at >= this.newFrom, now.flatMap(rowsOf));
     }
     // Which drawn item holds each row, so find can bring a hit into view.
     this.itemOfRow = new Map();
     covers.forEach((rs, k) => rs.forEach((i) => this.itemOfRow.set(i, k)));
-    this.liveShown = working && out.at(-1)?.[0]?.startsWith("t") && !items.at(-1)?.end;
+    this.liveShown = working && now.length > 0;
     // Just sent, no turn yet: the message rides in the Now strip render() adds (queued ones keep their own row).
     const carry = working && !this.liveShown ? this.pending.findLastIndex((p) => !p.queued) : -1;
-    this.pendingAsk = carry >= 0 ? { row: { text: this.pending[carry].text }, i: `p${carry}`, n: (this.userCount ?? 0) + 1 } : null;
+    this.pendingAsk = carry >= 0 ? { row: { text: this.pending[carry].text }, i: `p${carry}`, n: (this.userCount ?? 0) + 1 } : working && !this.liveShown ? ask : null;
     this.pending.forEach((p, k) => out.push([`p${k}`, k === carry ? div().h(12) : this.user({ text: p.text }, `p${k}`, t, p), false]));
     return out;
   }
@@ -1577,6 +1599,9 @@ export default class KodrChat extends View {
           .on_action("kodr_menu_down", (_e, cx) => this.menuMove(1, cx))
           .on_action("kodr_menu_pick", (_e, cx) => { if (this.menu) this.accept(cx); })
           .on_action("kodr_menu_close", (_e, cx) => { this.menu = null; cx.notify(); }).on_modifiers_changed((e) => { this.mods = e.modifiers; })
+          // A modifier let go while the window was away (Win+Shift+S for a screenshot, Alt+Tab) never reports its release,
+          // and a Shift that looks held turns Enter into a new line: a click here says what is really held.
+          .on_mouse_down("left", (e) => { this.mods = e.modifiers ?? {}; })
           .child(Textarea.new(this.input).w_full().text_size(ts(14.5)).text_color(t.foreground))))
         .child(h_flex().mt(8).pl(GUTTER).gap(6).items_center().font_family(codeFont()).text_size(ts(11.5)).text_color(t.muted)
           .child(this.token("at", t, "@", (cx) => this.insert("@", cx)))

@@ -1,6 +1,6 @@
 // node mod/kodr-chat/turns.check.mjs
 import assert from "node:assert/strict";
-import { turns, summary, headline, plain } from "./turns.js";
+import { turns, summary, headline, plain, mergeTurns } from "./turns.js";
 
 const u = (text) => ({ kind: "user", text });
 const say = (text) => ({ kind: "text", text });
@@ -69,5 +69,21 @@ assert.deepEqual(headline("Run `a. b` then go. Done."), ["Run `a. b` then go.", 
 assert.deepEqual(headline("Found three issues:\n\n1. x"), ["Found three issues.", "1. x"]);
 assert.deepEqual(headline("Blocked on drink.txt: the file is gone. Ping worked."), ["Blocked on drink.txt: the file is gone.", "Ping worked."]);
 assert.equal(plain("**Fixed** the `regex`, see [docs](http://x)."), "Fixed the regex, see docs.");
+
+// Two turns for one message (a Stop hook sent Claude on): one turn, the first answer a step, the last the answer.
+{
+  const edit = (f, d) => ({ kind: "tool", name: "Edit", summary: f, state: "done", diff: d });
+  const rows = [{ kind: "user", text: "go" }, edit("a.js", ["+x"]), { kind: "text", text: "First pass done." }, { kind: "end", ms: 5 },
+    { kind: "stop", text: "Stop hook" }, edit("a.js", ["+y", "-z"]), { kind: "text", text: "All done." }, { kind: "end", ms: 9 }];
+  const ts = turns(rows).filter((x) => x.kind === "turn"), m = mergeTurns(ts);
+  assert.equal(ts.length, 2);
+  assert.equal(m.at, ts[0].at);
+  assert.equal(m.answer.text, "All done.");
+  assert.equal(m.end.ms, 9);
+  assert.deepEqual(m.work.map((r) => r.kind), ["tool", "text", "tool"]);
+  assert.deepEqual(m.files, [{ file: "a.js", add: 2, del: 1 }]);
+  assert.equal(m.stats.tools, 2);
+  assert.equal(mergeTurns([ts[0]]), ts[0]);
+}
 
 console.log("turns: ok");

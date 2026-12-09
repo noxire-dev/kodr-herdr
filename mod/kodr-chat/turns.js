@@ -35,6 +35,14 @@ export function turns(rows, live = false) {
   return out.filter((t) => t.kind !== "turn" || t.work.length || t.answer || t.end);
 }
 
+// One message often runs as several turns (Claude stopped, a Stop hook sent it on): drawn as one. The answers before the
+// last become steps; the last turn gives the answer and the end. Keyed by the first turn, so it keeps its place.
+export function mergeTurns(ts) {
+  if (ts.length < 2) return ts[0];
+  const last = ts.at(-1), work = ts.flatMap((x) => (x === last || !x.answer ? x.work : [...x.work, x.answer]));
+  return { ...last, at: ts[0].at, work, asks: work.filter((r) => r.ask?.state === "pending"), stats: stats(work), files: files(work) };
+}
+
 function stats(work) {
   const tools = work.filter((r) => r.kind === "tool");
   return {

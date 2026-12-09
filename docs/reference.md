@@ -45,17 +45,19 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   The thread anchors on your latest message: sending one (or opening the chat) brings it to the top with the Now block
   under it, and the view holds still while the reply grows. There's room under the last turn so a short reply still
   sits at the top.
-- An earlier exchange, opened, reads like the terminal folds it: your message, one "Worked for 1m 32s · 6 tool
-  calls · 2 edits ›" line holding the turn's narration, thinking and tool calls (click to open), the answer, and a
-  receipt with Review →. Longer text Claude wrote between steps (two lines or more, or 160 characters) stays
-  under the line, in order; short "Let me check…" lines stay folded. A message you just sent closes the turn before it,
+- An earlier exchange, opened, is the same card the latest turn gets once done: your message, the answer's headline
+  and the rest, the files, checks, Review → and trace ›. Click its stamp (fold) to close it back to its row. Longer
+  text Claude wrote between steps (two lines or more, or 160 characters) stays visible under the answer; short "Let me
+  check…" lines stay in the trace. Every turn after your latest message is one strip: when a Stop hook sends Claude back
+  to work, the answer before it becomes a step and the strip stays WORKING until the last turn ends. A message you just sent closes the turn before it,
   so its answer stays in view while Claude starts on yours. A chat-only session's transcript has no turn_duration: its
   turns end at the Stop hooks' summary, timed from your message. While Claude works, the turn stays open as the terminal shows it ("Working for …" over
   each step as it happens, down to the terminal's spinner line) and folds when it ends; click the line to fold it early
   (it then shows what Claude last said and its current step). A spinner on Claude's screen counts as working even when
-  herdr's status lags. Permission and question cards never hide in the fold. When Claude stops and a Stop hook
-  sends it back to work, what it said is an answer of its own, then a "A stop hook sent Claude back to work" line,
-  then the rest as its own turn.
+  herdr's status lags. Permission and question cards never hide in the fold. A question with one pick-one choice
+  answers on the click, as Claude's own prompt does; pick-any or several questions get Answer, with "1 of 2 answered".
+  "Something else…" takes a typed answer (Enter sends it); on a pick-one question it replaces the pick, on pick-any it
+  joins the picks.
 - Your messages show as the terminal shows them, wherever you sent them from: a paste without Claude Code's
   `<pasted_content>` wrapper and with its line breaks, a message queued while Claude worked where Claude read it,
   `<tags>` as typed, a `!` command or slash command with what it printed under it. A background task's end

@@ -37,38 +37,47 @@ export function button(id, label, t, kind, onClick, disabled = false) {
 export function questionCard(view, r, t) {
   const st = view.questionState(r.ask.id);
   const qs = r.detail?.questions ?? [];
-  const ready = qs.length > 0 && qs.every((q, i) => (st.sel.get(i)?.size ?? 0) > 0 || (st.other.get(i)?.value().trim() ?? ""));
-  return v_flex().id(`q-${r.ask.id}`).my(6).rounded(8).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
-    .children(qs.map((q, qi) => v_flex().id(`qq-${qi}`).px(12).pt(10).pb(8).gap(6).when(qi > 0, (el) => el.border_t(1).border_color(t.input))
-      .child(h_flex().gap(8).items_center()
-        .when(Boolean(q.header), (el) => el.child(div().px(6).h(18).flex().items_center().rounded(4).border_1().border_color(t.input).text_size(ts(12)).text_color(t.muted).child(q.header)))
-        .child(div().flex_1().text_size(ts(14.5)).text_color(t.foreground).child(q.question))
-        .when(Boolean(q.multiSelect), (el) => el.child(div().text_size(ts(12)).text_color(t.dim).child("pick any"))))
+  const has = (qi) => (st.sel.get(qi)?.size ?? 0) > 0 || Boolean(st.other.get(qi)?.value().trim());
+  const done = qs.filter((_q, qi) => has(qi)).length, ready = qs.length > 0 && done === qs.length;
+  // One question, pick one: a click answers it, as Claude's own prompt does on Enter. Anything else gets an Answer button.
+  const instant = qs.length === 1 && !qs[0].multiSelect;
+  return v_flex().id(`q-${r.ask.id}`).my(4).gap(14)
+    .children(qs.map((q, qi) => v_flex().id(`qq-${qi}`).gap(6)
+      .child(h_flex().gap(8).items_center().flex_wrap()
+        .when(Boolean(q.header), (el) => el.child(div().px(6).h(20).flex().items_center().rounded(3).bg(t.background)
+          .font_family(codeFont()).text_size(ts(11.5)).text_color(t.muted).child(q.header)))
+        .child(div().flex_1().min_w(0).text_size(ts(15)).font_weight(500).text_color(t.foreground).child(q.question))
+        .child(div().flex_none().font_family(codeFont()).text_size(ts(11.5)).text_color(t.dim).child(q.multiSelect ? "pick any" : "pick one")))
       .children((q.options ?? []).map((o, oi) => {
         const on = st.sel.get(qi)?.has(o.label);
-        return h_flex().id(`qo-${qi}-${oi}`).px(8).py(6).gap(10).items_start().rounded(4).cursor_pointer()
-          .border_1().border_color(on ? t.accent : t.border).when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => view.pickOption(r.ask.id, qi, o.label, Boolean(q.multiSelect), cx))
-          .child(div().mt(2).size(12).flex_none().rounded(q.multiSelect ? 2 : 6).border_1().border_color(on ? t.accent : t.dim).when(on, (el) => el.bg(t.accent)))
-          .child(v_flex().flex_1().gap(1)
-            .child(div().text_size(ts(13.5)).text_color(t.foreground).child(o.label))
-            .when(Boolean(o.description), (el) => el.child(div().text_size(ts(12.5)).text_color(t.dim).child(o.description))));
+        const mark = div().mt(3).size(14).flex_none().flex().items_center().justify_center().rounded(q.multiSelect ? 3 : 7)
+          .border_1().border_color(on ? t.accent : t.dim).when(on, (el) => el.bg(t.accent))
+          .when(on && q.multiSelect, (el) => el.child(svg(icon("check")).size(10).text_color(t.background)))
+          .when(on && !q.multiSelect, (el) => el.child(div().size(6).rounded_full().bg(t.background)));
+        return h_flex().id(`qo-${qi}-${oi}`).px(10).py(8).gap(10).items_start().rounded(5).cursor_pointer()
+          .bg(on ? t.selected : t.background).border_1().border_color(on ? t.accent : t.background).hover((s) => s.border_color(on ? t.accent : t.input))
+          .on_click((_e, cx) => { view.pickOption(r.ask.id, qi, o.label, Boolean(q.multiSelect), cx); if (instant) view.answerQuestions(r, cx); })
+          .child(mark)
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(div().text_size(ts(14)).text_color(t.foreground).child(o.label))
+            .when(Boolean(o.description), (el) => el.child(div().text_size(ts(13)).text_color(t.muted).child(o.description))));
       }))
       .child(st.other.has(qi)
-        ? Input.new(st.other.get(qi)).h(28).px(8).rounded(4).border_1().border_color(t.input).bg(t.background).text_size(ts(13.5))
-        : div().id(`qx-${qi}`).h(28).px(8).flex().items_center().rounded(4).border_1().border_color(t.input).bg(t.background)
-            .text_size(ts(13.5)).text_color(t.dim).cursor_text().hover((s) => s.border_color(t.muted))
-            .on_click((_e, cx) => view.otherAnswer(r.ask.id, qi, cx)).child("Something else…"))))
-    .child(h_flex().px(12).py(8).gap(6).items_center().border_t(1).border_color(t.input)
-      .child(button(`qa-${r.ask.id}`, "Answer", t, "primary", (cx) => view.answerQuestions(r, cx), !ready))
+        ? Input.new(st.other.get(qi)).h(34).px(10).rounded(5).border_1().border_color(t.accent).bg(t.background).text_size(ts(14))
+        : div().id(`qx-${qi}`).h(34).px(10).flex().items_center().rounded(5).border_1().border_color(t.background).bg(t.background)
+            .text_size(ts(14)).text_color(t.dim).cursor_text().hover((s) => s.border_color(t.input))
+            .on_click((_e, cx) => view.otherAnswer(r, qi, cx)).child("Something else…"))))
+    .child(h_flex().gap(8).items_center()
+      .when(!instant || st.other.size > 0, (el) => el.child(button(`qa-${r.ask.id}`, "Answer", t, "primary", (cx) => view.answerQuestions(r, cx), !ready)))
       .child(button(`qd-${r.ask.id}`, "Skip", t, "plain", (cx) => view.answer(r.ask.id, { behavior: "deny", message: "The person skipped the question." }, cx)))
+      .when(qs.length > 1, (el) => el.child(div().font_family(codeFont()).text_size(ts(11.5)).text_color(ready ? t.done : t.dim).child(`${done} of ${qs.length} answered`)))
       .child(div().flex_1())
       .child(view.terminalHint(t)));
 }
 
 // Claude's plan, to approve or send back. "Keep planning" sends the message box as feedback.
 export function planCard(view, r, t) {
-  return v_flex().id(`p-${r.ask.id}`).my(6).rounded(8).border_1().border_color(t.blocked).bg(t.chrome).overflow_hidden()
+  return v_flex().id(`p-${r.ask.id}`).my(4).rounded(6).bg(t.background).overflow_hidden()
     .child(h_flex().px(12).py(8).gap(8).items_center().border_b(1).border_color(t.input)
       .child(svg(icon("list")).size(14).text_color(t.muted))
       .child(div().flex_1().text_size(ts(13.5)).text_color(t.foreground).child("Claude's plan")))
