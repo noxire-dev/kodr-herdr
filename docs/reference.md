@@ -76,6 +76,8 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   The model token opens the model menu (`kodr-chat.model`, or `kodr-chat.model-<default|claude-opus-5-5|…>`): Default, Fable, Opus, Sonnet,
   Haiku. A chat-only session switches with the SDK's `setModel` (this session only); a terminal session gets `/model <id>`, which
   Claude also saves as the default for new sessions.
+  `/resume` opens Past sessions (Ctrl+Shift+H) instead of going to Claude: its picker can't show in the chat, and a
+  chat-only session can't run it. A slash command's reply in a chat-only session shows under it, as in a terminal one.
   Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply (on hover); an open tool shows
   Copy on its command. New rows fade in; scrolled up, the chat stays put and offers Jump to latest.
   Claude's thinking, which the terminal shows and which often carries its progress notes, is a muted line among the

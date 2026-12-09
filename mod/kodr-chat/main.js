@@ -4,7 +4,7 @@
 // Permission cards answer the PermissionRequest hook. Opened by kodr-pane's switch (props.terminal).
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea, TextView, ScrollHandle, InputState, Input } from "gpui-base";
-import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, terminals, notify, run, setShared, shared, theme, settings, window, nextCommand } from "herdr";
+import { focused, props, home, appHome, readTextFile, writeTextFile, exec, hc, agents, panes, terminals, notify, run, openOverlay, setShared, shared, theme, settings, window, nextCommand } from "herdr";
 import { icon, diffView, button, questionCard, planCard, todosPanel } from "./cards.js";
 import { yapRow, yapStrip } from "./yap.js";
 import { crewRow } from "./crew.js";
@@ -547,6 +547,14 @@ export default class KodrChat extends View {
     const now = this.steersByDefault() !== flip;
     const text = this.skills(this.input.value().trim()), t = this.target;
     if (!t || (!text && !this.images.length)) return;
+    // Claude's /resume is a picker the chat can't show (and an SDK session can't run): Past sessions instead.
+    if (/^\/resume(\s|$)/.test(text)) {
+      this.input.set_value("");
+      this.menu = null;
+      openOverlay({ mod: "kodr-sessions", kind: "dialog", width: 680, height: 0.75 });
+      cx.notify();
+      return;
+    }
     const busy = this.status() === "working";
     this.input.set_value("");
     this.menu = null;

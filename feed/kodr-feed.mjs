@@ -240,6 +240,12 @@ export function feed(t) {
       rows.push({ kind: "stop", text: "A stop hook sent Claude back to work" });
       continue;
     }
+    // A chat-only (SDK) session writes a slash command and what it printed as system lines, not user lines.
+    if (l.type === "system" && l.subtype === "local_command" && typeof l.content === "string") {
+      if (l.content.startsWith("<")) said(l.content, l);
+      else rows.push({ kind: "user", text: l.content, at: l.timestamp, uuid: l.uuid });
+      continue;
+    }
     // After auto-compaction Claude Code writes its summary as a user line; the terminal shows only a divider.
     if (l.type === "user" && l.isCompactSummary) { rows.push({ kind: "note", text: "Context compacted: earlier turns were summarized for Claude" }); continue; }
     if (l.type === "user" && !l.isMeta) {
@@ -458,6 +464,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       { type: "user", uuid: "p4", message: { content: "<bash-input>git status</bash-input>" } },
       { type: "user", uuid: "p5", message: { content: "<local-command-stdout>Set model to Haiku</local-command-stdout>" } },
       { type: "user", uuid: "p6", message: { content: "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>src/a.js</command-args>" } },
+      // An SDK session's slash command and its output (/resume can't run there).
+      { type: "system", subtype: "local_command", uuid: "p7", content: "/resume" },
+      { type: "system", subtype: "local_command", uuid: "p8", content: "<local-command-stdout>/resume isn't available in this environment.</local-command-stdout>" },
     ];
     fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, "t.jsonl"), sent.map((x) => JSON.stringify(x)).join("\n"));
@@ -466,7 +475,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     fs.rmSync(d, { recursive: true, force: true });
     assert.deepEqual(heard.rows.map((r) => [r.kind, r.text]), [["user", "Thanks Sina\n\n•\tread each invoice"], ["user", "and also this"],
       ["event", "Background command \"Wait\" completed (exit code 0)"], ["event", "Agent \"Review\" finished"], ["user", "<div> is wrong here"],
-      ["user", "! git status"], ["user", "/review src/a.js"]]);
+      ["user", "! git status"], ["user", "/review src/a.js"], ["user", "/resume"]]);
+    assert.equal(heard.rows.at(-1).out, "/resume isn't available in this environment.");
     assert.equal(heard.rows.find((r) => r.text === "! git status").out, "Set model to Haiku"); // a command's output, under it
     // A tool's picture (a Read of a PNG, a browser screenshot) is kept in herdr's folder and shown: small ones
     // parsed as they are, megabyte ones through blankData; a long non-image "data" is still just dropped.
