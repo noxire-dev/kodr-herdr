@@ -147,6 +147,7 @@ export default class KodrChat extends View {
     this.input = TextareaState.new({ placeholder: "ask Claude · / command · $ skill · @ file" });
     this.input.set_auto_grow(2, 10);
     this.input.on("change", (_e, cx) => this.changed(cx));
+    this.input.on("submit", (e, cx) => this.submitted(e, cx));
     this.mods = {};
     this.prevValue = "";
     this.input.on("paste_other", (_e, cx) => this.pasteImage(cx));
@@ -416,20 +417,47 @@ export default class KodrChat extends View {
   // The textarea handles Enter itself (a newline), so a send shows up as a newline typed at the
   // cursor: Enter sends (Ctrl+Enter stops the turn first), Shift+Enter keeps the newline, and with
   // a menu open Enter picks the highlighted item.
+  // The textarea's newline carries the indent of the line it breaks ("\n  " under an indented line).
   changed(cx) {
-    const v = this.input.value(), prev = this.prevValue, at = this.input.selected_range().start;
+    const v = this.input.value(), prev = this.prevValue, at = this.input.selected_range().start, n = v.length - prev.length;
     this.prevValue = v;
-    const enter = v.length === prev.length + 1 && v[at - 1] === "\n" && v.slice(0, at - 1) + v.slice(at) === prev;
+    const enter = n > 0 && /^\n[ \t]*$/.test(v.slice(at - n, at)) && v.slice(0, at - n) + v.slice(at) === prev;
+    this.trace(`change +${n} enter=${enter} shift=${Boolean(this.mods.shift)}`);
     if (!enter || this.mods.shift) { this.complete(cx); return; }
+    this.enterAt = Date.now();
     this.input.set_value(prev);
-    this.input.set_selected_range({ start: at - 1, end: at - 1 });
+    this.input.set_selected_range({ start: at - n, end: at - n });
     this.prevValue = prev;
     if (this.menu) this.accept(cx);
     else this.send(cx, Boolean(this.mods.control || this.mods.platform));
   }
 
+  // The textarea's own Enter event, with the modifiers of that keystroke (never stale): the net under changed(), for a
+  // newline it missed or a Shift it wrongly thought held. It comes after the change; one changed() just sent is skipped.
+  submitted(e, cx) {
+    this.trace(`submit shift=${e?.shift} secondary=${e?.secondary}`);
+    if (Date.now() - (this.enterAt ?? 0) < 500 || e?.shift) return;
+    const v = this.input.value(), at = this.input.selected_range().start, nl = v.lastIndexOf("\n", at - 1);
+    if (nl < 0 || !/^[ \t]*$/.test(v.slice(nl + 1, at))) return;
+    const prev = v.slice(0, nl) + v.slice(at);
+    this.input.set_value(prev);
+    this.input.set_selected_range({ start: nl, end: nl });
+    this.prevValue = prev;
+    this.mods = {};
+    if (this.menu) this.accept(cx);
+    else this.send(cx, Boolean(e?.secondary));
+  }
+
+  // The last few Enter events, in data/kodr-chat/enter.log: what to read when Enter misbehaves.
+  trace(line) {
+    (this.traced ??= []).push(`${new Date().toISOString().slice(11, 23)} ${line}`);
+    if (this.traced.length > 30) this.traced.shift();
+    writeTextFile(`${appHome()}/data/kodr-chat/enter.log`, this.traced.join("\n") + "\n").catch(() => {});
+  }
+
   onKey(e, cx) {
     const k = e.keystroke;
+    if (/enter/.test(k)) this.trace(`key ${k}`);
     this.mods = e.modifiers ?? this.mods;
     if (k === "escape" && this.modeMenu) { this.modeMenu = false; cx.stop_propagation(); cx.notify(); return; }
     if (this.menu?.items.length) {
