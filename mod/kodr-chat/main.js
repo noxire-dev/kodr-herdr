@@ -228,12 +228,15 @@ export default class KodrChat extends View {
     });
   }
 
-  // herdr's word for the agent, except that a spinner on Claude's screen means it works: herdr's status can lag behind.
+  // herdr's word for the agent, except that a spinner on Claude's screen means it works (herdr's status can lag behind),
+  // and a turn that ended with a shell left running doesn't.
   status() {
     const sdk = this.view?.sdk;
     if (sdk) return sdk.alive && sdk.asking ? "blocked" : sdk.alive && sdk.state === "working" ? "working" : sdk.alive ? "idle" : "done";
     const s = agents().find((a) => a.address === this.target)?.status ?? "idle";
-    return s !== "blocked" && this.view?.live ? "working" : s;
+    if (s !== "blocked" && this.view?.live) return "working";
+    // Finished, with only a background shell left running: herdr still says working (kodr-agents tells, from Claude's status).
+    return s === "working" && (shared("kodr.shellsOnly") ?? []).includes(this.target) ? "idle" : s;
   }
 
   // A chat opened by the pane switch shows its own agent; otherwise it follows focus.

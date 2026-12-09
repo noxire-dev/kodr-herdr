@@ -289,7 +289,9 @@ export default class KodrPane extends View {
     const prog = agent?.program ?? p.program;
     const name = this.goneNow && !chat ? "shell" : chat && sdkKey(p) ? "Claude" : chat && !agent ? "Chat" : p.mod === "kodr-review" ? "Review" : ((prog?.agent || prog?.shell) && prog.name) || titleOf(agent?.title ?? p.title) || prog?.name || "shell";
     const key = chat && sdkKey(p);
-    const st = key ? this.sdk?.st ?? null : this.goneNow ? null : agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
+    const raw = key ? this.sdk?.st ?? null : this.goneNow ? null : agent ? (["working", "blocked", "done", "idle"].includes(agent.status) ? agent.status : null) : p.status;
+    // Finished with a background shell still running: herdr says working, Claude's turn is over (kodr-agents tells).
+    const st = raw === "working" && (shared("kodr.shellsOnly") ?? []).includes(agent?.address ?? p.terminal) ? "idle" : raw;
     const cwd = key ? this.sdk?.cwd : agent ? (agent.foreground?.cwd ?? agent.cwd) : p.cwd;
     const pic = key ? svg("icons/claude.svg").size(14).flex_none().text_color("#d97757") : this.goneNow && !chat ? null : icon(prog, 14, p.focused ? t.foreground : t.dim);
     const branch = !key && !agent ? p.branch : null;

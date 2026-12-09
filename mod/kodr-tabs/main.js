@@ -2,7 +2,7 @@
 // button, marked "Kodr:". Re-copy when herdr updates sheet-tabs, then reapply the Kodr parts.
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, agents, checking, run, openOverlay, theme, window, shared, setShared, layout, settings } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -205,7 +205,14 @@ export default class Tabs extends View {
     const sheetInk = sheetColor && inkOn(sheetColor);
     const closeInk = sheetColor && mix(sheetColor, sheetInk, 0.78);
     const foot = side => svg(`mods/kodr-tabs/foot-${side}.svg`).size(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
+    // Kodr: a tab whose working Claudes have all finished, with only a background shell left running, isn't working.
+    const held = shared("kodr.shellsOnly") ?? [];
+    const statusOf = c => {
+      const busy = agents().filter(a => a.tab === c.id && a.status === "working");
+      return c.status === "working" && busy.length && busy.every(a => held.includes(a.address)) ? "idle" : c.status;
+    };
     const item = (c, i) => {
+      const status = statusOf(c);
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;
       const name = label(c, lead);
@@ -228,8 +235,8 @@ export default class Tabs extends View {
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         .child(div().min_w(0).max_w(170).truncate().child(name))
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
-        .when(!squeeze && c.status === "working", el => el.child(div().size(7).flex_none().rounded_full().bg(t.working).loop("opacity", { from: 0.35, to: 1, period: 1600 })))
-        .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
+        .when(!squeeze && status === "working", el => el.child(div().size(7).flex_none().rounded_full().bg(t.working).loop("opacity", { from: 0.35, to: 1, period: 1600 })))
+        .when(!squeeze && (status === "blocked" || status === "done"), el => el.child(div().size(6).rounded(3).bg(t[status])))
         .when(c.active && !squeeze, el => el.child(div().id(`close-${c.id}`).flex_none().text_color(closeInk ?? t.dim).hover(s => s.text_color(ink))
           .accessibility_label("Close tab").tooltip("Close tab")
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));

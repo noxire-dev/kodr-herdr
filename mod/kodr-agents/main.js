@@ -3,7 +3,7 @@
 // that opens the view last picked for an agent. agents.js is sheet-side's list; the Kodr parts are marked "Kodr:".
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, terminals, panes, spaces, openOverlay, theme, layout, checking, home, readTextFile, exec } from "herdr";
+import { agents, terminals, panes, spaces, openOverlay, theme, layout, checking, home, readTextFile, exec, setShared } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, toggleSidebar } from "./sidebar.js";
 
@@ -28,6 +28,7 @@ export default class KodrAgents extends View {
       extra: () => this.sdkAgents(),
       stageLine: (t, a) => this.stageLine(t, a),
       viewOf: (a) => chatOf(a.address) ?? a.pane,
+      statusOf: (a) => (a.status === "working" && this.stages?.[a.address]?.shellsOnly ? "idle" : a.status),
       shownChat: () => {
         const f = panes().find((p) => p.focused);
         return f && (terminals().find((x) => x.labels?.["kodr.chat"] === f.pane)?.address ?? sdkKey(f));
@@ -91,7 +92,12 @@ export default class KodrAgents extends View {
       try {
         const r = await exec(this.config.node, [`${this.config.root}/feed/kodr-stages.mjs`, ...ts]);
         const next = JSON.parse(r.stdout || "{}");
-        if (JSON.stringify(next) !== JSON.stringify(this.stages)) { this.stages = next; cx.notify(); }
+        if (JSON.stringify(next) !== JSON.stringify(this.stages)) {
+          this.stages = next;
+          // Claudes that finished but say working while a background shell runs: the chat, pane header and tabs read this too.
+          setShared("kodr.shellsOnly", Object.keys(next).filter((k) => next[k].shellsOnly));
+          cx.notify();
+        }
       } catch {}
       this.polling = false;
     });

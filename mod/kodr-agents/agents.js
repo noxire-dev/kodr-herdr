@@ -93,7 +93,7 @@ function helperChoices() {
 const saveHelperChoices = choices => localStorage.setItem("helpers.folded", JSON.stringify(choices));
 
 export class AgentList {
-  // Kodr: `kodr` is { extra(), stageLine(t, a), viewOf(a), shownChat() } from main.js.
+  // Kodr: `kodr` is { extra(), stageLine(t, a), viewOf(a), statusOf(a), shownChat() } from main.js.
   constructor(cx, persist, kodr) {
     this.persist = persist;
     this.kodr = kodr;
@@ -271,7 +271,7 @@ export class AgentList {
     if (this.persist) this.restorePins(all);
     // Kodr: chat-only sessions too, each in its space's place (grouping takes neighbours as a group).
     const order = new Map(spaces().map((sp, i) => [sp.id, i]));
-    const list = [...agents(), ...this.kodr.extra()].sort((x, y) => (order.get(x.space) ?? 0) - (order.get(y.space) ?? 0)).map(agent => {
+    const list = [...agents().map(a => ({ ...a, status: this.kodr.statusOf(a) })), ...this.kodr.extra()].sort((x, y) => (order.get(x.space) ?? 0) - (order.get(y.space) ?? 0)).map(agent => {
       const request = this.pendingPins.get(agent.address);
       if (!request?.visible) return agent;
       if (request.accepted && agent.pinned === request.pinned) {

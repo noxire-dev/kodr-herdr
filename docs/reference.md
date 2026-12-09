@@ -85,6 +85,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
 - The kodr layout's Agents list (`mod/kodr-agents`, herdr's own list copied) puts each agent's stage under its row:
   the task Claude has in progress, else its `yap doing` line, with how far through its task list it is ("Adding the
   stage line 2/5"). Agents with neither keep herdr's one-line row. Data: `feed/kodr-stages.mjs`.
+- A Claude that ended its turn with a background shell still running reports itself working ("1 shell still running"),
+  and herdr shows it so. Kodr shows it finished: the Agents list, the chat, the pane header and the tab dot
+  (`feed/kodr-stages.mjs` reads Claude's status; the Agents list shares it as `kodr.shellsOnly`, so it needs the sidebar's list running).
 - The crew in the chat (with [yap](https://github.com/noxire-dev/yap)): when the chat's Claude hands a goal to yap's
   crew (`yap goal "…"`, then `yap go`), the goal becomes a card after that turn. The card shows the goal's tickets,
   each with its status, its review round and the line its agent is on. It also shows what needs you (a ticket that ran
