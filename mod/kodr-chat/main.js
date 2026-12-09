@@ -1442,7 +1442,7 @@ export default class KodrChat extends View {
   }
 
   popHead(t, label) {
-    return div().px(10).pt(4).pb(2).text_size(ts(10.5)).text_color(t.dim).child(label);
+    return div().px(10).pt(4).pb(2).text_size(ts(11.5)).text_color(t.dim).child(label);
   }
 
   modeMenuView(t) {
@@ -1587,7 +1587,7 @@ export default class KodrChat extends View {
     // Deft's ramp on herdr's theme: hairlines a step lighter than the surface (the theme's border is darker than the
     // page, which reads as a groove), raised surfaces for what holds your words (your message, the composer).
     const base = theme(), v = this.view;
-    // One colour per meaning: needs-you is blocked (red) everywhere, done is green (blue stays the accent: send, a pick),
+    // One colour per meaning (Flight Strips): needs-you is red, working amber, done blue; dim text is lifted to read (4.5:1).
     // and dim text is lifted to read (4.5:1).
     const t = { ...base, border: base.selected, surface: base.raised, dim: readable(base.dim, base.foreground, base.background) };
     const status = v ? this.status() : "idle";

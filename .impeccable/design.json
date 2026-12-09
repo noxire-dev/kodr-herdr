@@ -1,0 +1,549 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T00:01:56.309Z",
+  "title": "Design System: Kodr",
+  "extensions": {
+    "colorMeta": {
+      "graphite-ground": {
+        "role": "neutral",
+        "displayName": "Graphite Ground",
+        "canonical": "#16191e",
+        "tonalRamp": [
+          "#0d0f11",
+          "#0f1115",
+          "#121519",
+          "#16191e",
+          "#42454a",
+          "#6f7176",
+          "#9b9ea1",
+          "#c8cacd"
+        ]
+      },
+      "frame-black": {
+        "role": "neutral",
+        "displayName": "Frame Black",
+        "canonical": "#111317",
+        "tonalRamp": [
+          "#0c0d10",
+          "#0d0f12",
+          "#0f1114",
+          "#111317",
+          "#3e4044",
+          "#6c6e71",
+          "#999b9f",
+          "#c7c9cc"
+        ]
+      },
+      "strip-stock": {
+        "role": "neutral",
+        "displayName": "Strip Stock",
+        "canonical": "#232831",
+        "tonalRamp": [
+          "#101216",
+          "#15181d",
+          "#1c1f26",
+          "#232831",
+          "#4d5159",
+          "#777a81",
+          "#a0a4a9",
+          "#cacdd1"
+        ]
+      },
+      "popover-slate": {
+        "role": "neutral",
+        "displayName": "Popover Slate",
+        "canonical": "#1c2027",
+        "tonalRamp": [
+          "#0f1014",
+          "#121419",
+          "#171a1f",
+          "#1c2027",
+          "#474b51",
+          "#72767b",
+          "#9ea0a5",
+          "#c9cbcf"
+        ]
+      },
+      "hover-slate": {
+        "role": "neutral",
+        "displayName": "Hover Slate",
+        "canonical": "#262c35",
+        "tonalRamp": [
+          "#111317",
+          "#171a1f",
+          "#1e2229",
+          "#262c35",
+          "#4f545c",
+          "#787d83",
+          "#a2a5ab",
+          "#cbced2"
+        ]
+      },
+      "selected-slate": {
+        "role": "neutral",
+        "displayName": "Selected Slate",
+        "canonical": "#2c3542",
+        "tonalRamp": [
+          "#13161a",
+          "#191e25",
+          "#222832",
+          "#2c3542",
+          "#545c67",
+          "#7c828b",
+          "#a4a9b0",
+          "#cccfd4"
+        ]
+      },
+      "hairline-slate": {
+        "role": "neutral",
+        "displayName": "Hairline Slate",
+        "canonical": "#303744",
+        "tonalRamp": [
+          "#14161b",
+          "#1b1f26",
+          "#252a34",
+          "#303744",
+          "#575d68",
+          "#7e838c",
+          "#a6aab1",
+          "#cdd0d5"
+        ]
+      },
+      "groove": {
+        "role": "neutral",
+        "displayName": "Groove (herdr's border, unused in chat)",
+        "canonical": "#0c0e11",
+        "tonalRamp": [
+          "#0b0c0e",
+          "#0b0c0f",
+          "#0b0d10",
+          "#0c0e11",
+          "#3a3c3f",
+          "#696b6e",
+          "#97999c",
+          "#c6c8cb"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#dfe3ea",
+        "tonalRamp": [
+          "#3f4144",
+          "#6a6c70",
+          "#9fa2a8",
+          "#dfe3ea",
+          "#e3e7ed",
+          "#e7ebf0",
+          "#eceef3",
+          "#f0f2f6"
+        ]
+      },
+      "ink-bright": {
+        "role": "neutral",
+        "displayName": "Bright Ink",
+        "canonical": "#f2f4f7",
+        "tonalRamp": [
+          "#444548",
+          "#727476",
+          "#acaeb1",
+          "#f2f4f7",
+          "#f2f4f7",
+          "#f3f5f8",
+          "#f3f5f8",
+          "#f4f6f9"
+        ]
+      },
+      "muted-ink": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#a3acba",
+        "tonalRamp": [
+          "#303338",
+          "#4f535b",
+          "#757c86",
+          "#a3acba",
+          "#b3bbc7",
+          "#c3cad3",
+          "#d4d8e0",
+          "#e4e7ec"
+        ]
+      },
+      "dim-ink": {
+        "role": "neutral",
+        "displayName": "Dim Ink",
+        "canonical": "#8b95a5",
+        "tonalRamp": [
+          "#2a2e33",
+          "#444951",
+          "#646c77",
+          "#8b95a5",
+          "#a0a8b6",
+          "#b5bcc7",
+          "#cacfd7",
+          "#dfe3e8"
+        ]
+      },
+      "idle-grey": {
+        "role": "neutral",
+        "displayName": "Idle Grey",
+        "canonical": "#6b7482",
+        "tonalRamp": [
+          "#22252a",
+          "#363a42",
+          "#4e555f",
+          "#6b7482",
+          "#868e9a",
+          "#a2a8b2",
+          "#bdc2c9",
+          "#d9dce1"
+        ]
+      },
+      "working-amber": {
+        "role": "primary",
+        "displayName": "Working Amber",
+        "canonical": "#e8a33d",
+        "tonalRamp": [
+          "#423119",
+          "#6e4f23",
+          "#a5752f",
+          "#e8a33d",
+          "#eab463",
+          "#edc488",
+          "#efd5ae",
+          "#f2e5d3"
+        ]
+      },
+      "needs-you-red": {
+        "role": "primary",
+        "displayName": "Needs-You Red",
+        "canonical": "#e5534b",
+        "tonalRamp": [
+          "#411d1d",
+          "#6d2b29",
+          "#a33d38",
+          "#e5534b",
+          "#e8746e",
+          "#eb9491",
+          "#eeb5b3",
+          "#f1d5d6"
+        ]
+      },
+      "done-blue": {
+        "role": "primary",
+        "displayName": "Done Blue (and accent)",
+        "canonical": "#4f8ff7",
+        "tonalRamp": [
+          "#1b2c48",
+          "#294676",
+          "#3a67b1",
+          "#4f8ff7",
+          "#70a4f7",
+          "#91b8f8",
+          "#b2cdf8",
+          "#d3e1f9"
+        ]
+      },
+      "accent-ink": {
+        "role": "neutral",
+        "displayName": "Accent Ink",
+        "canonical": "#0d1117",
+        "tonalRamp": [
+          "#0b0d10",
+          "#0b0e12",
+          "#0c0f14",
+          "#0d1117",
+          "#3b3f44",
+          "#696d71",
+          "#989a9f",
+          "#c6c8cc"
+        ]
+      },
+      "diff-green": {
+        "role": "secondary",
+        "displayName": "Diff Green",
+        "canonical": "#7cc47f",
+        "tonalRamp": [
+          "#27392a",
+          "#3d5e40",
+          "#5a8d5d",
+          "#7cc47f",
+          "#94ce97",
+          "#acd8b0",
+          "#c4e2c8",
+          "#dcece1"
+        ]
+      },
+      "done-tint": {
+        "role": "primary",
+        "displayName": "Done Tint (done-blue at 0x24 over strip stock)",
+        "canonical": "#29374d",
+        "tonalRamp": [
+          "#12161d",
+          "#181f2a",
+          "#202a3a",
+          "#29374d",
+          "#525d6f",
+          "#7a8392",
+          "#a3aab4",
+          "#cbd0d7"
+        ]
+      },
+      "working-tint": {
+        "role": "primary",
+        "displayName": "Working Tint",
+        "canonical": "#3f3933",
+        "tonalRamp": [
+          "#171717",
+          "#22201e",
+          "#2f2b28",
+          "#3f3933",
+          "#635f5b",
+          "#878582",
+          "#acaaaa",
+          "#d0d0d1"
+        ]
+      },
+      "needs-you-tint": {
+        "role": "primary",
+        "displayName": "Needs-You Tint",
+        "canonical": "#3e2e35",
+        "tonalRamp": [
+          "#171417",
+          "#211b1f",
+          "#2e2429",
+          "#3e2e35",
+          "#62565c",
+          "#877e83",
+          "#aba6ab",
+          "#d0ced2"
+        ]
+      },
+      "done-tint-ink": {
+        "role": "primary",
+        "displayName": "Done Tint Ink (lifted to 4.5:1)",
+        "canonical": "#6ca0f4",
+        "tonalRamp": [
+          "#233047",
+          "#364e75",
+          "#4f73af",
+          "#6ca0f4",
+          "#87b1f5",
+          "#a2c2f6",
+          "#bed4f7",
+          "#d9e5f8"
+        ]
+      },
+      "needs-you-tint-ink": {
+        "role": "primary",
+        "displayName": "Needs-You Tint Ink (lifted to 4.5:1)",
+        "canonical": "#e37e7b",
+        "tonalRamp": [
+          "#402829",
+          "#6c3f3e",
+          "#a25c5a",
+          "#e37e7b",
+          "#e69694",
+          "#eaaead",
+          "#edc6c7",
+          "#f1dee0"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "now-line": {
+        "displayName": "Now line",
+        "purpose": "The one big line of the Now strip; also a done answer's headline."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Answers, your message, the composer. 720px max."
+      },
+      "row": {
+        "displayName": "Row",
+        "purpose": "Earlier-exchange rows, card headers, empty states."
+      },
+      "ui": {
+        "displayName": "UI",
+        "purpose": "Pane header, tabs, sidebar names."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Changed files, trace steps, card bodies (13px)."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "State word (700) and T#, time, elapsed, steps inside a holder."
+      },
+      "data": {
+        "displayName": "Data",
+        "purpose": "Steps-so-far line, receipts, toolbar tokens, footers. Floor: 11.5px."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "GPUI shadow_md",
+        "purpose": "Floating menus over the thread."
+      },
+      {
+        "name": "lift",
+        "value": "GPUI shadow_sm",
+        "purpose": "Permission card and the Jump to latest pill."
+      }
+    ],
+    "motion": [
+      {
+        "name": "breathe",
+        "value": "opacity 0.7 → 1, 1600ms loop",
+        "purpose": "The working holder, pane WORKING stamp and sidebar working holder."
+      },
+      {
+        "name": "pulse",
+        "value": "opacity 0.25 → 1, 1200ms loop",
+        "purpose": "Running and waiting step dots on the trace rail."
+      },
+      {
+        "name": "tab-dot",
+        "value": "opacity 0.35 → 1, 1600ms loop",
+        "purpose": "The tab's working dot."
+      },
+      {
+        "name": "caret",
+        "value": "opacity 0.1 → 1, 1060ms loop",
+        "purpose": "The streaming reply's block caret."
+      },
+      {
+        "name": "fade-in",
+        "value": "opacity 0 → 1, 220ms",
+        "purpose": "New chat rows."
+      }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Flight Strip · Working",
+      "kind": "custom",
+      "refersTo": "strip-holder-working",
+      "description": "The Now strip while Claude works: solid amber holder that breathes, the stamp in mono, one 24px line with the verb in amber.",
+      "html": "<div class=\"ds-strip\"><div class=\"ds-holder ds-working\"><b>WORKING</b><span>T3</span><span>14:02</span><span>44s</span><span>4 steps</span></div><div class=\"ds-body\"><div class=\"ds-now\"><span class=\"ds-verb\">Running</span><code class=\"ds-chip\">npm test</code></div><div class=\"ds-sofar\"><span>✓ read login.ts</span><span>✓ edit routes.ts <i class=\"ds-add\">+3</i> <i class=\"ds-del\">−1</i></span><span class=\"ds-trace\">trace ›</span></div></div></div>",
+      "css": ".ds-strip{display:flex;border-radius:6px;overflow:hidden;background:#232831;color:#dfe3ea;font-family:'IBM Plex Sans',sans-serif;max-width:640px}.ds-holder{width:92px;flex:none;box-sizing:border-box;padding:16px 12px;display:flex;flex-direction:column;gap:3px;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;line-height:16px}.ds-holder b{padding-bottom:4px}.ds-working{background:#e8a33d;color:#16191e;animation:ds-breathe 1.6s ease-in-out infinite alternate}@keyframes ds-breathe{from{opacity:.7}to{opacity:1}}.ds-body{flex:1;padding:16px 22px 18px;display:flex;flex-direction:column;gap:10px}.ds-now{font-size:24px;line-height:32px;font-weight:500;display:flex;gap:10px;align-items:center}.ds-verb{color:#e8a33d}.ds-chip{font-family:'Lilex','JetBrains Mono',monospace;font-size:17px;padding:0 8px;border-radius:4px;background:#16191e}.ds-sofar{display:flex;gap:14px;flex-wrap:wrap;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;color:#8b95a5}.ds-add{color:#7cc47f;font-style:normal}.ds-del{color:#e5534b;font-style:normal}.ds-trace{color:#a3acba;cursor:pointer}.ds-trace:hover{color:#dfe3ea}@media (prefers-reduced-motion:reduce){.ds-working{animation:none}}"
+    },
+    {
+      "name": "Flight Strip · Needs you",
+      "kind": "custom",
+      "refersTo": "strip-holder-needs-you",
+      "description": "Solid red holder; the Now line asks the question and the card follows.",
+      "html": "<div class=\"ds-strip-n\"><div class=\"ds-holder-n\"><b>NEEDS YOU</b><span>T3</span><span>14:02</span></div><div class=\"ds-body-n\"><div class=\"ds-now-n\">Can Claude run this?</div></div></div>",
+      "css": ".ds-strip-n{display:flex;border-radius:6px;overflow:hidden;background:#232831;color:#dfe3ea;font-family:'IBM Plex Sans',sans-serif;max-width:640px}.ds-holder-n{width:92px;flex:none;box-sizing:border-box;padding:16px 12px;display:flex;flex-direction:column;gap:3px;background:#e5534b;color:#16191e;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;line-height:16px}.ds-holder-n b{padding-bottom:4px}.ds-body-n{flex:1;padding:16px 22px 18px}.ds-now-n{font-size:24px;line-height:32px;font-weight:500}"
+    },
+    {
+      "name": "Flight Strip · Done",
+      "kind": "custom",
+      "refersTo": "strip-holder-done",
+      "description": "Blue-tint holder with lifted ink; headline, then the mono footer with Review →.",
+      "html": "<div class=\"ds-strip-d\"><div class=\"ds-holder-d\"><b>DONE</b><span>T3</span><span>14:02</span><span>1m 4s</span></div><div class=\"ds-body-d\"><div class=\"ds-head-d\">Login now redirects after sign-in.</div><div class=\"ds-foot-d\"><span class=\"ds-pass\">✓ checks pass</span><span>ckpt 3fa91c2</span><span class=\"ds-trace-d\">trace ›</span><span style=\"flex:1\"></span><button class=\"ds-btn-primary\">Review →</button></div></div></div>",
+      "css": ".ds-strip-d{display:flex;border-radius:6px;overflow:hidden;background:#232831;color:#dfe3ea;font-family:'IBM Plex Sans',sans-serif;max-width:640px}.ds-holder-d{width:92px;flex:none;box-sizing:border-box;padding:16px 12px;display:flex;flex-direction:column;gap:3px;background:#29374d;color:#6ca0f4;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;line-height:16px}.ds-holder-d b{padding-bottom:4px}.ds-body-d{flex:1;padding:16px 22px 18px;display:flex;flex-direction:column;gap:10px}.ds-head-d{font-size:24px;line-height:32px;font-weight:500}.ds-foot-d{display:flex;gap:10px;align-items:center;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;color:#8b95a5}.ds-pass{color:#4f8ff7}.ds-trace-d{color:#a3acba;cursor:pointer}.ds-trace-d:hover{color:#dfe3ea}.ds-btn-primary{height:24px;padding:0 10px;border-radius:4px;border:0;background:#dfe3ea;color:#16191e;font:13px 'IBM Plex Sans',sans-serif;cursor:pointer}.ds-btn-primary:focus-visible{outline:2px solid #4f8ff7;outline-offset:2px}"
+    },
+    {
+      "name": "Earlier Row",
+      "kind": "card",
+      "refersTo": "earlier-row",
+      "description": "An exchange before the latest, as one 36px strip row; a click opens its log.",
+      "html": "<div class=\"ds-row\" tabindex=\"0\"><div class=\"ds-row-h\"><b>T1</b><span>13:48</span></div><div class=\"ds-row-b\"><span class=\"ds-asked\">fix the login redirect</span><span class=\"ds-came\">Login redirects to /home now.</span><span class=\"ds-files\">2 files</span></div></div>",
+      "css": ".ds-row{display:flex;height:36px;border-radius:5px;overflow:hidden;background:#1c2027;cursor:pointer;font-family:'IBM Plex Sans',sans-serif;font-size:13.5px;max-width:640px}.ds-row:hover,.ds-row:focus-visible{background:#232831;outline:none}.ds-row-h{width:92px;flex:none;box-sizing:border-box;padding:0 12px;display:flex;gap:8px;align-items:center;background:#29374d;color:#6ca0f4;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px}.ds-row-b{flex:1;display:flex;gap:16px;align-items:center;padding:0 16px;min-width:0}.ds-asked{flex:1;color:#a3acba;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-came{flex:1;color:#dfe3ea;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-files{width:60px;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;color:#8b95a5}"
+    },
+    {
+      "name": "Sidebar Agent Strip",
+      "kind": "nav",
+      "refersTo": "strip-holder-working",
+      "description": "An agent in the sidebar: a 24px holder end in its state colour, then name and stage.",
+      "html": "<div class=\"ds-ag\"><div class=\"ds-ag-h ds-ag-w\"><i></i></div><div class=\"ds-ag-b\"><span>kodr-herdr</span><small>edit routes.ts · 2/5</small></div></div><div class=\"ds-ag\"><div class=\"ds-ag-h ds-ag-n\"><i class=\"ds-bar\"></i><i class=\"ds-pt\"></i></div><div class=\"ds-ag-b\"><span>issues</span><small>waiting on you</small></div></div>",
+      "css": ".ds-ag{display:flex;border-radius:5px;overflow:hidden;background:#16191e;margin-bottom:4px;width:268px;font-family:'IBM Plex Sans',sans-serif;font-size:12.5px;color:#dfe3ea}.ds-ag:hover{background:#262c35}.ds-ag-h{width:24px;flex:none;display:flex;flex-direction:column;align-items:center;padding-top:9px;gap:2px}.ds-ag-w{background:#e8a33d;animation:ds-ag-b 1.6s ease-in-out infinite alternate}.ds-ag-w i{width:6px;height:6px;margin-top:3px;border-radius:50%;background:#16191e}.ds-ag-n{background:#e5534b;padding-top:8px}.ds-bar{width:2px;height:7px;border-radius:1px;background:#16191e}.ds-pt{width:2px;height:2px;border-radius:50%;background:#16191e}@keyframes ds-ag-b{from{opacity:.7}to{opacity:1}}.ds-ag-b{padding:6px 10px;display:flex;flex-direction:column}.ds-ag-b small{color:#8b95a5;font-size:11.5px}@media (prefers-reduced-motion:reduce){.ds-ag-w{animation:none}}"
+    },
+    {
+      "name": "Pane Stamp",
+      "kind": "chip",
+      "refersTo": "pane-stamp-working",
+      "description": "The state as a printed mono label at the pane header's right.",
+      "html": "<span class=\"ds-stamp ds-stamp-w\">WORKING</span> <span class=\"ds-stamp ds-stamp-n\">NEEDS YOU</span> <span class=\"ds-stamp ds-stamp-d\">DONE</span>",
+      "css": ".ds-stamp{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:3px;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;font-weight:600}.ds-stamp-w{background:#e8a33d;color:#16191e}.ds-stamp-n{background:#e5534b;color:#16191e}.ds-stamp-d{background:#29374d;color:#dfe3ea}"
+    },
+    {
+      "name": "Composer",
+      "kind": "input",
+      "refersTo": "composer-token",
+      "description": "The message box as the next strip: a slate holder with › and the next T#, turning blue while you type; tokens under it.",
+      "html": "<div class=\"ds-comp\"><div class=\"ds-comp-h\"><b>›</b><span>T4</span></div><textarea class=\"ds-comp-in\" rows=\"2\" placeholder=\"Ask Claude\"></textarea></div><div class=\"ds-toks\"><button class=\"ds-tok\">@</button><button class=\"ds-tok\">/</button><button class=\"ds-tok\">$</button><button class=\"ds-tok\">bypass ▾</button><span style=\"flex:1\"></span><button class=\"ds-send\">send ⏎</button></div>",
+      "css": ".ds-comp{display:flex;border-radius:6px;overflow:hidden;background:#232831;border:1px solid #232831;max-width:640px}.ds-comp:focus-within{border-color:#4f8ff780}.ds-comp-h{width:92px;flex:none;box-sizing:border-box;padding:12px 12px 0;display:flex;gap:8px;background:#262c35;color:#8b95a5;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px}.ds-comp-h b{font-size:14px}.ds-comp:focus-within .ds-comp-h{background:#4f8ff726;color:#4f8ff7}.ds-comp-in{flex:1;background:transparent;border:0;outline:0;resize:none;color:#dfe3ea;padding:10px 14px;font:14.5px/24px 'IBM Plex Sans',sans-serif}.ds-toks{display:flex;gap:6px;margin-top:8px;padding-left:92px;max-width:548px}.ds-tok{height:22px;padding:0 7px;border-radius:4px;border:1px solid #303744;background:transparent;color:#a3acba;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;cursor:pointer}.ds-tok:hover,.ds-tok:focus-visible{background:#262c35;color:#dfe3ea;outline:none}.ds-send{height:22px;padding:0 9px;border-radius:4px;border:0;background:#4f8ff7;color:#0d1117;font-family:'Lilex','JetBrains Mono',monospace;font-size:11.5px;cursor:pointer}.ds-send:hover{opacity:.9}.ds-send:focus-visible{outline:2px solid #dfe3ea;outline-offset:2px}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Secondary actions (Deny, Copy): hairline border, muted text.",
+      "html": "<button class=\"ds-btn-ghost\">Deny</button>",
+      "css": ".ds-btn-ghost{height:24px;padding:0 10px;border-radius:4px;border:1px solid #303744;background:transparent;color:#a3acba;font:13px 'IBM Plex Sans',sans-serif;cursor:pointer}.ds-btn-ghost:hover{background:#262c35;color:#dfe3ea}.ds-btn-ghost:focus-visible{outline:2px solid #4f8ff7;outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Strip Board",
+    "overview": "Every Claude session is a flight strip in a coloured holder. The sidebar is the strip board; the chat is the current strip pulled into the bay. A controller reads a board by colour first and words second, so Kodr does the same: the holder end at the left of every strip says the session's state, and nothing else on the screen is allowed to shout. The chat refuses the transcript default (a scroll of bubbles and tool cards): the latest turn is one wide strip with one big line, earlier turns are thin strip rows, and every step and diff waits behind trace.\n\nThe ground is graphite, the strips are a lighter slate stock, the ink is cool near-white. Prose is IBM Plex Sans; anything stamped, counted or typed at a machine (state words, T numbers, times, paths, diff counts, toolbar tokens) is Lilex mono. Density is a workbench's: hours a day, several sessions visible, read at a glance. Strips are flat; depth comes from tonal steps of slate, not shadows.",
+    "keyCharacteristics": [
+      "A holder end per strip, in the state's colour, carrying a mono stamp.",
+      "Solid holder = something is happening or waiting on you; tint = finished; slate = quiet.",
+      "One big line per Now strip (24px), everything else small and secondary.",
+      "Flat slate tonal ladder, no shadows on strips.",
+      "Only live things move, and only by opacity."
+    ],
+    "rules": [
+      {
+        "name": "The Holder Carries State Rule",
+        "body": "State colour lives in the holder end (and its stamp twins in the pane header and tab dot). The strip body stays strip stock whatever the state.",
+        "section": "colors"
+      },
+      {
+        "name": "The Solid Means Now Rule",
+        "body": "Working and needs-you holders are solid with graphite ink; done is a tint (state colour at 0x24 alpha over strip stock) with lifted ink; idle and stopped are hover slate. A finished thing never gets a solid block.",
+        "section": "colors"
+      },
+      {
+        "name": "The Lifted Ink Rule",
+        "body": "Text on a tint is the state colour lifted toward ink until it reads at 4.5:1 (done-tint-ink, needs-you-tint-ink); the chat also lifts the theme's dim the same way if a theme drops it below 4.5:1.",
+        "section": "colors"
+      },
+      {
+        "name": "The Floor Rule",
+        "body": "Data text is never under 11.5px and body prose never under 13px at the default size.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Big Line Rule",
+        "body": "A Now strip has exactly one 24px line. Nothing else in the chat is larger.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Strip Rule",
+        "body": "Strips, rows and holders never take a shadow. A shadow means \"floating over the board\".",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do put state in the holder end only, solid for working and needs-you, a 0x24 tint for done, slate for idle and stopped.",
+      "Do keep every strip's words on the 92px holder edge so the column reads as a board.",
+      "Do set anything counted, timed, stamped or typed at a machine in mono at 11.5px or larger.",
+      "Do lift text on a tint to 4.5:1 rather than picking a new colour.",
+      "Do draw icons and holder marks as SVG or shapes (24px stroke icons at 1.5 stroke).",
+      "Do move only live things, and only by opacity: the working holder breathes (0.7 → 1, 1600ms); running dots pulse (0.25 → 1, 1200ms); new rows fade in over 220ms."
+    ],
+    "donts": [
+      "Don't use red for anything but needs-you and failure.",
+      "Don't give a finished strip a solid holder, or colour a strip's body by state.",
+      "Don't add a second 24px line to a strip, or put steps and diffs in front of trace.",
+      "Don't shadow a strip or a row; shadows are for floating menus and interrupting cards.",
+      "Don't spin, slide or scale anything to show work in the chat.",
+      "Don't render chat as bubbles or a scroll of tool cards."
+    ]
+  }
+}

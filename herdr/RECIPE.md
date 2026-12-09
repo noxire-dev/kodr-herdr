@@ -38,13 +38,13 @@ sheet on a darker `#111317` frame; no status row (agent counts sit in the Agents
     WORKING: a solid `#e8a33d` holder that breathes, a 24px line with the verb in amber and its object in a mono chip
     ("Running `npm test`"), Claude's latest narration, then the last four steps as one mono line (✓ read login.ts
     ✓ edit routes.ts +3 −1) ending in **trace ›**. NEEDS YOU: a solid `#e5534b` holder, "Can Claude run this?" and the
-    card. DONE: a blue-tinted holder, the answer's first sentence as a 21px headline, the rest at 14.5px, the changed
+    card. DONE: a blue-tinted holder, the answer's first sentence as a 24px headline, the rest at 14.5px, the changed
     files (path, a 70px green/red bar, +/−), and a footer: checks, checkpoint, trace ›, Copy, Review →.
   - The flight log, behind **trace ›** and in an opened earlier exchange:
   - Each message you send opens an entry: "T3" and its time in a 68px mono gutter, then a `›` in the accent and
     your text at 15px, weight 500.
   - Claude's steps hang on a rail (a 1px line) under it, one 26px mono row each: a dot for its state (dim done,
-    pulsing `#e5c07b` running, `#e06c75` failed or waiting on you, hollow for thinking and the turn's log line),
+    pulsing `#e8a33d` running, `#e5534b` failed or waiting on you, hollow for thinking and the turn's log line),
     the verb (read, edit, run, grep…), the object, and what came of it (+3 −1, failed). An edit shows its diff under
     its row. The first row is the turn's log line ("Worked for 44s · 4 tool calls"); it folds the steps when the turn ends.
   - The answer is prose at 14.5px, 720px wide at most. A streaming reply ends on a blinking block caret.
@@ -58,19 +58,19 @@ sheet on a darker `#111317` frame; no status row (agent counts sit in the Agents
   - a filter field;
   - **Needs you** (questions agents asked you, each with Reply);
   - **Agents** (status dot, stage, tasks done/total);
-  - **Todos**, grouped Blocked (`#e06c75` label), Ongoing (`#e5c07b`), Todo, then Done folded, each row "T3 · title ·
+  - **Todos**, grouped Blocked (`#e5534b` label), Ongoing (`#e8a33d`), Todo, then Done folded, each row "T3 · title ·
     age" with its latest note under it;
   - **Issues · Rinai**;
   - **Board · yap** (notes and claims).
 
   The footer says "5 todos".
 - Theme `kodr-zed` (Flight Strips). `#16191e` background, `#232831` strip stock, `#dfe3ea` text, `#a3acba` muted,
-  `#788292` dim, `#4f8ff7` accent and done, `#e8a33d` working, `#e5534b` needs you, `#262c35` hover, `#2c3542` selected.
+  `#8b95a5` dim, `#4f8ff7` accent and done, `#e8a33d` working, `#e5534b` needs you, `#262c35` hover, `#2c3542` selected.
 
 ## How it behaves
 
-- **Agent status everywhere** uses one set of colors: working `#e5c07b`, blocked `#e06c75` ("Needs you"), done
-  `#6f8cf7`, idle `#61657f` (a ring). Blocked rises to the top of the Agents list.
+- **Agent status everywhere** uses one set of colors: working `#e8a33d`, blocked `#e5534b` ("Needs you"), done
+  `#4f8ff7`, idle `#6b7482` (a ring). Blocked rises to the top of the Agents list.
 - **Terminal | Chat** shows only while a Claude runs in the pane.
   - Chat splits a chat pane beside the terminal, zooms it and focuses it; the terminal keeps its pane, so the agent
     stays in Herdr's Agents list. Terminal (or the chat's ×) closes the chat.
