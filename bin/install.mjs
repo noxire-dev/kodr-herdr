@@ -38,7 +38,7 @@ const HOOKS = {
   SessionEnd: [{ hooks: [hook("end", 10)] }],
 };
 const isKodr = (entry) => (entry.hooks ?? []).some((h) => String(h.command ?? "").includes("kodr-hook.mjs"));
-const MODS = ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-preview", "kodr-agents"];
+const MODS = ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-new", "kodr-preview", "kodr-agents"];
 // Kodr's own Browser pane before it became herdr-browser (browser/): removed on install and uninstall.
 const OLD_BROWSER = ["kodr-browser", "kodr-browser-frames"];
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };

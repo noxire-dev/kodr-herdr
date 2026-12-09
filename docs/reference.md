@@ -176,7 +176,8 @@ Pinned paths are put back as the base commit has them before the checks run, so 
 Bypass is offered (the session starts with `--allow-dangerously-skip-permissions`) but never the default.
 
 ## Keys (kodr layout)
-- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes (chat options are under the composer's ⋯). `Ctrl+F` (in a chat): find. `Ctrl+Shift+U`: Preview. `Ctrl+Shift+I`: a Browser pane.
+- `Ctrl+Shift+J`: Terminal | Chat. `Ctrl+Shift+R`: Review, on this session. `Ctrl+Shift+M`: permission modes (chat options are under the composer's ⋯). `Ctrl+F` (in a chat): find. `Ctrl+Shift+U`: Preview. `Ctrl+Shift+I`: a Browser pane. `Ctrl+Shift+T` (`kodr-pane.new-tab`): a terminal tab in the folder you're working in.
+- New tabs, from the tab bar's **+** (`kodr-new`, herdr's new-tab menu) or `Ctrl+Shift+T`, start in the focused pane's folder; with a chat focused, its terminal's, else a terminal's in the space. herdr's own `tab.new` takes the space's folder then (the one it was made in, often `~`).
 - The installer adds these to `keys.json` under `layout:kodr`, only where the key is free.
 - Task lists need `CLAUDE_CODE_ENABLE_TASKS=true` in Claude's environment.
 

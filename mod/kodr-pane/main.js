@@ -5,7 +5,8 @@
 // Props from the app: { pane, terminal }. Command: "kodr-pane.toggle" switches the focused pane.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, agents, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared, shared, settings } from "herdr";
+import { panes, terminals, spaces, agents, props, run, theme, home, exec, hc, readTextFile, notify, nextCommand, setShared, shared, settings } from "herdr";
+import { hereFolder } from "./here.js";
 import { attention, allowed, canChat, titleOf } from "./attention.js";
 
 const CHAT = "kodr-chat";
@@ -91,6 +92,13 @@ export default class KodrPane extends View {
         // "kodr-pane.browser": a blank Browser pane beside the focused one.
         if (c === "browser") {
           if (p?.focused) run("pane.split", { direction: "right", pane: p.pane, mod: "herdr-browser", props: { url: "about:blank", key: Date.now().toString(36) } });
+          continue;
+        }
+        // "kodr-pane.new-tab" (Ctrl+Shift+T in Kodr's layout): a terminal tab in the folder you're working in, also from
+        // a chat pane, which herdr's tab.new can't see a folder in (it took the space's, often ~).
+        if (c === "new-tab") {
+          const sp = spaces().find((s) => s.active);
+          if (p?.focused) run("tab.new", { space: sp?.id, ...(sp && !sp.machine ? { folder: hereFolder(sp, panes(), terminals()) ?? undefined } : {}) });
           continue;
         }
         // A copy that just appeared (the swap's new pane) mustn't swap straight back.

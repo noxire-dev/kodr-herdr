@@ -6,6 +6,7 @@
     "ctrl-shift-h": "mod.open:kodr-sessions",
     "ctrl-shift-g": "kodr-pane.mission",
     "ctrl-shift-u": "mod.open:kodr-preview",
-    "ctrl-shift-i": "kodr-pane.browser"
+    "ctrl-shift-i": "kodr-pane.browser",
+    "ctrl-shift-t": "kodr-pane.new-tab"
   }
 }
