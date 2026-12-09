@@ -41,6 +41,14 @@ const isKodr = (entry) => (entry.hooks ?? []).some((h) => String(h.command ?? ""
 const MODS = ["kodr-chat", "kodr-review", "kodr-pane", "kodr-sessions", "kodr-mission", "kodr-tabs", "kodr-new", "kodr-preview", "kodr-agents"];
 // Kodr's own Browser pane before it became herdr-browser (browser/): removed on install and uninstall.
 const OLD_BROWSER = ["kodr-browser", "kodr-browser-frames"];
+// `kc` in a shell: a chat on the shell's folder in a new tab (feed/kodr-agent.mjs here). Next to `claude`'s own
+// install, ~/.local/bin; a kc that isn't Kodr's is left alone.
+const BIN = path.join(os.homedir(), ".local", "bin"), MARK = "kodr-herdr: kc";
+const SHIMS = {
+  "kc.cmd": `@rem ${MARK}\r\n@"${node}" "${root}/feed/kodr-agent.mjs" here %*\r\n`,
+  kc: `#!/bin/sh\n# ${MARK}\nexec "${node}" "${root}/feed/kodr-agent.mjs" here "$@"\n`,
+};
+const ours = (f) => { try { return fs.readFileSync(f, "utf8").includes(MARK); } catch { return null; } };
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
 
 // Out again: the hooks from Claude's settings (backed up), Kodr's mods, theme, layout, menu entry and keys from
@@ -70,6 +78,7 @@ if (process.argv.includes("--uninstall")) {
     if (!Object.keys(kodr).length) delete keys["layout:kodr"];
     fs.writeFileSync(path.join(app, "keys.json"), JSON.stringify(keys, null, 2));
   }
+  for (const f of Object.keys(SHIMS)) if (ours(path.join(BIN, f))) fs.rmSync(path.join(BIN, f));
   console.log(`Kodr is out of herdr and Claude's settings. Its state is still in ${home}; delete that folder to remove it too.`);
   process.exit(0);
 }
@@ -142,4 +151,11 @@ if (keys) {
   if (added.length) fs.writeFileSync(keysFile, JSON.stringify(keys, null, 2));
   for (const [k] of Object.entries(KEYS).filter(([k]) => !added.some(([a]) => a === k) && section[k] !== KEYS[k])) console.log(`key ${k} is already yours; Kodr left it`);
 }
+fs.mkdirSync(BIN, { recursive: true });
+for (const [f, text] of Object.entries(SHIMS)) {
+  const file = path.join(BIN, f);
+  if (ours(file) === false) { console.log(`${file} isn't Kodr's; Kodr left it, so there's no kc command`); continue; }
+  fs.writeFileSync(file, text, { mode: 0o755 });
+}
+if (!(process.env.PATH ?? "").split(path.delimiter).some((d) => path.resolve(d) === BIN)) console.log(`add ${BIN} to your PATH for the kc command`);
 console.log(`installed. Start a Kodr session in herdr:\n  herdr-app do tab.new '${JSON.stringify({ name: "claude", argv: launch })}'`);

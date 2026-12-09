@@ -17,6 +17,7 @@
 //                                                                                      message restarts an ended one)
 //   kodr-agent.mjs terminal <key>      Open in terminal: once Claude is idle, the session goes on as a plain Claude
 //                                      Code terminal (claude --resume) in a new tab, and the chat closes
+//   kodr-agent.mjs here [folder] [--model <m>] [--mode <m>]  a chat on this folder in a new tab (`kc` typed in a shell)
 //   kodr-agent.mjs serve <key> <cwd> [...]                                             what start runs
 import fs from "node:fs";
 import os from "node:os";
@@ -218,21 +219,25 @@ if (cmd === "--self-check") {
   await selfCheck();
 } else if (cmd === "terminal" && KEY.test(key ?? "")) {
   await toTerminal(key);
-} else if (cmd === "open") {
-  // From herdr's new-agent menu or Mission (a program run in a new terminal): a new chat-only session in this folder,
-  // in a new tab; the launcher's terminal (and its tab) closes.
+} else if (cmd === "open" || cmd === "here") {
+  // open: from herdr's new-agent menu or Mission (a program run in a new terminal): a new chat-only session in this
+  // folder, in a new tab; the launcher's terminal (and its tab) closes.
+  // here: `kc` typed in a shell (the installer's shim): the same, in the shell's folder, and the shell stays.
   // The chat pane starts the daemon: closing this terminal ends everything started from it.
-  const cwd = path.resolve(key ?? process.cwd()), k = `c${Date.now().toString(36)}`;
+  const flags = key?.startsWith("--") ? [key, ...rest] : rest;
+  const folder = key?.startsWith("--") ? undefined : key;
+  const cwd = path.resolve(folder ?? process.cwd()), k = `c${Date.now().toString(36)}`;
+  if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) { console.error(`kc: no folder ${cwd}`); process.exit(2); }
   const conf = readJson(path.join(HOME, "config.json"), {});
-  const made = execFileSync(conf.herdrApp ?? "herdr-app", ["do", "tab.new", JSON.stringify({ name: "Claude", folder: cwd, mod: "kodr-chat", props: { terminal: k, start: [cwd, ...(key ? rest : [])] } })], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const made = execFileSync(conf.herdrApp ?? "herdr-app", ["do", "tab.new", JSON.stringify({ name: "Claude", folder: cwd, mod: "kodr-chat", props: { terminal: k, start: [cwd, ...flags] } })], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   let out = {};
   try { out = JSON.parse(made); writeJson(path.join(terminalDir(k), "tab.json"), out); } catch {}
   // The pane header (kodr-pane) sees a pane's name, not its props: the name says it's a chat-only session.
   if (out.pane) execFileSync(conf.herdrApp ?? "herdr-app", ["do", "pane.rename", JSON.stringify({ pane: out.pane, name: `kodr:${k}` })], { stdio: "ignore" });
-  const t = process.env.HC_TERMINAL_ID;
+  const t = cmd === "open" && process.env.HC_TERMINAL_ID;
   if (t) for (const a of ["kill", "rm"]) try { execFileSync(conf.hc ?? "hc", [a, t], { stdio: "ignore" }); } catch {}
 } else if (fileURLToPath(import.meta.url) === path.resolve(process.argv[1] ?? "")) {
-  if (!key || !KEY.test(key)) { console.error("usage: kodr-agent.mjs open [cwd] | start|send|serve <key> ..."); process.exit(2); }
+  if (!key || !KEY.test(key)) { console.error("usage: kodr-agent.mjs open|here [cwd] | start|send|serve <key> ..."); process.exit(2); }
   if (cmd === "send") send(key, JSON.parse(rest[0]));
   else if (cmd === "start") start(key, rest);
   else if (cmd === "serve") await serve(key, rest[0], args(rest.slice(1)), await sdkQuery());

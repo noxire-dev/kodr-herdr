@@ -18,7 +18,8 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   Kodr's Agents list shows these sessions from their panes (herdr only lists terminals): Working, Needs you, Done
   until you look. Closing the pane ends that Claude (the transcript stays). A message to a session whose daemon is
   gone (closed, crashed, herdr or the computer restarted) starts it again on the same conversation, folder and mode.
-  `kodr-agent.mjs open [folder]` is the menu entry; `start|send|serve <key>` are its parts. Not yet: desktop
+  `kodr-agent.mjs open [folder]` is the menu entry; `kodr-agent.mjs here [folder] [--model m] [--mode m]` is `kc`, the
+  shell command the installer puts in `~/.local/bin` (a chat on the shell's folder in a new tab; the shell stays); `start|send|serve <key>` are its parts. Not yet: desktop
   notifications for these sessions.
 - In any Claude Code pane, **Terminal | Chat** in the header switches views (`kodr-pane.toggle`). Each agent keeps
   the view you last picked: clicking it in the Agents sidebar opens its chat while that's open. The switch is there only while a Claude runs in the terminal: when it exits, or is killed or crashes inside a shell (herdr keeps calling such a pane Claude Code), the header says shell, the switch goes, and an open chat closes back to the terminal (`feed/kodr-alive.mjs` checks the process tree). A Claude not

@@ -81,7 +81,8 @@ The `kodr/` folder in this repo is the layout as herdr.dev shares it (layouts, m
 Switch to the `kodr` layout and start **Claude (Kodr)** from `+`: a chat tab, with Claude running behind it through
 the Agent SDK on your own `claude` and login. Replies stream in, and permission, question and plan cards come straight
 from Claude. There's no terminal behind it; **Open in terminal** in its header hands the conversation to a plain Claude
-Code terminal when you want one (that's one way: the chat closes).
+Code terminal when you want one (that's one way: the chat closes). From any shell, `kc` opens one on the folder you're
+in (`kc <folder>`, `kc --model haiku`); the shell stays.
 
 **Claude (Kodr) terminal** is the older kind: Claude Code's own terminal, with `Ctrl+Shift+J` flipping between it and a
 chat view of it.
@@ -118,6 +119,7 @@ Every feature in detail, with command names for scripts and keys, is in [docs/re
 - `~/.kodr-herdr/mcp.json`: the `herdr-browser` MCP server Kodr's Claude starts with.
 - Herdr's home: the mods, theme, layout, a `programs.json` entry and key bindings.
 - Your repos: checkpoint refs under `refs/kodr/`, and Mission's worktrees under Herdr's worktree folder.
+- `~/.local/bin/kc` and `kc.cmd`: the `kc` command (left alone if you have your own `kc`).
 - `~/.claude/settings.json`: only with `--global`, backed up first.
 
 Nothing leaves your machine except what Claude Code, `gh` and git already send.
