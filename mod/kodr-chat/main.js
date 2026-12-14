@@ -183,9 +183,11 @@ export default class KodrChat extends View {
       cx.spawn(async (cx) => {
         try {
           const l = JSON.parse((await readTextFile(`${termDir(t)}/live.json`).catch(() => null)) ?? "null");
-          if (l && this.target === t && this.view?.sdk && (l.partial !== this.view.sdk.partial || l.state !== this.view.sdk.state || (l.asking ?? 0) !== this.view.sdk.asking)) {
-            if (l.state !== this.view.sdk.state || (l.asking ?? 0) !== this.view.sdk.asking) this.dirty = true; // a turn or a card began or ended: the rows change too
-            this.view.sdk = { ...this.view.sdk, state: l.state, partial: l.partial || "", asking: l.asking ?? 0 };
+          const sdk = this.view?.sdk;
+          if (l && this.target === t && sdk && (l.partial !== sdk.partial || l.state !== sdk.state || (l.asking ?? 0) !== sdk.asking || (l.blocks ?? 0) !== (sdk.blocks ?? 0))) {
+            // A turn or a card began or ended, or a block (a tool call, its result, a reply) landed: read the rows now, not at the next tick.
+            if (l.state !== sdk.state || (l.asking ?? 0) !== sdk.asking || (l.blocks ?? 0) !== (sdk.blocks ?? 0)) this.refresh(cx);
+            this.view.sdk = { ...sdk, state: l.state, partial: l.partial || "", asking: l.asking ?? 0, blocks: l.blocks ?? 0 };
             // No scroll: the thread holds still on your latest message while the reply streams in under it.
             cx.notify();
           }

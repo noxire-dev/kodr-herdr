@@ -86,6 +86,10 @@ function content(m) {
   return imgs.length ? [...imgs, ...(m.text ? [{ type: "text", text: m.text }] : [])] : m.text;
 }
 
+// Appended to Claude Code's prompt: what the person reads its answers in.
+const RUNTIME = "<runtime_info>In case you're asked: you are running in Kodr's chat (a herdr pane) through the Claude Agent SDK; there is no terminal the person types in. " +
+  "A local image linked on its own line as ![caption](C:/absolute/path.png) shows as a picture; link other files you produce by absolute path.</runtime_info>";
+
 export async function serve(key, cwd, opts = {}, query) {
   const dir = terminalDir(key), inbox = path.join(dir, "inbox");
   fs.mkdirSync(inbox, { recursive: true });
@@ -116,7 +120,8 @@ export async function serve(key, cwd, opts = {}, query) {
   const take = () => {
     for (const m of drain(inbox)) {
       if (m.type === "message" && typeof m.text === "string") {
-        waiting.push({ type: "user", message: { role: "user", content: content(m) }, parent_tool_use_id: null, session_id: "" });
+        // Sent while Claude works: it reads the message at its next step, as in the terminal, not after the turn.
+        waiting.push({ type: "user", message: { role: "user", content: content(m) }, parent_tool_use_id: null, session_id: "", ...(live.state === "working" ? { priority: "next" } : {}) });
         set({ state: "working" }, true);
       } else if (m.type === "interrupt") q?.interrupt().catch(() => {});
       else if (m.type === "mode" && m.mode) q?.setPermissionMode(m.mode).then(() => set({ mode: m.mode }, true), () => {});
@@ -157,6 +162,7 @@ export async function serve(key, cwd, opts = {}, query) {
     }
   };
 
+  let stderrTail = "";
   const settingsFile = path.join(HOME, "claude-settings.json");
   const mcp = readJson(path.join(HOME, "mcp.json"), {})?.mcpServers;
   const mode = opts.mode ?? "bypassPermissions";
@@ -169,12 +175,17 @@ export async function serve(key, cwd, opts = {}, query) {
       permissionMode: mode,
       allowDangerouslySkipPermissions: true,
       includePartialMessages: true,
+      // Claude Code's own prompt, as in the terminal, plus where its answer shows.
+      systemPrompt: { type: "preset", preset: "claude_code", append: RUNTIME },
+      // Thinking comes back as readable summaries (newer models send it empty otherwise): the chat shows them as thinking rows.
+      thinking: { type: "adaptive", display: "summarized" },
+      extraArgs: { "thinking-display": "summarized" },
       canUseTool,
       pathToClaudeCodeExecutable: opts.bin ?? claudeBin(),
       settings: fs.existsSync(settingsFile) ? settingsFile : undefined,
       mcpServers: mcp,
       env: { ...process.env, HC_TERMINAL_ID: key, KODR_SDK: "1" },
-      stderr: () => {},
+      stderr: (d) => { stderrTail = (stderrTail + d).slice(-2000); },
     },
   });
   // A stop that came before the query existed.
@@ -190,14 +201,17 @@ export async function serve(key, cwd, opts = {}, query) {
         if (e?.type === "message_start") set({ state: "working", partial: "" });
         else if (e?.type === "content_block_delta" && e.delta?.type === "text_delta") set({ state: "working", partial: live.partial + e.delta.text });
       } else if (m.type === "assistant" && !m.parent_tool_use_id) {
-        set({ partial: "" }); // the finished block is in the transcript now
+        // The finished block is in the transcript now: blocks tells the chat to read it at once, not at its next tick.
+        set({ partial: "", blocks: (live.blocks ?? 0) + 1 }, true);
+      } else if (m.type === "user" && !m.parent_tool_use_id) {
+        set({ blocks: (live.blocks ?? 0) + 1 }, true); // a tool's result
       } else if (m.type === "result") {
         set({ state: waiting.length ? "working" : "idle", partial: "", error: m.is_error ? (m.result || m.subtype) : undefined }, true);
       }
       if (stopped && !waiting.length && live.state !== "working") break;
     }
   } catch (e) {
-    set({ error: String(e?.message ?? e) }, true);
+    set({ error: [String(e?.message ?? e), stderrTail.trim().split("\n").pop()].filter(Boolean).join(": ") }, true);
   } finally {
     clearInterval(poll);
     watcher?.close();
@@ -280,13 +294,14 @@ async function selfCheck() {
   process.env.USERPROFILE = process.env.HOME = home;
   const k = "sdkcheck", dir = terminalDir(k);
   assert.ok(dir.startsWith(home) || dir.includes("kodr-herdr")); // terminalDir reads homedir at call time
-  const seen = [], asked = [];
+  const seen = [], asked = [], prios = {};
   // A fake Claude: answers each message with streamed text, then a result; stops when the input ends.
   const fake = ({ prompt, options }) => {
     seen.push(options);
     const gen = (async function* () {
       yield { type: "system", subtype: "init", session_id: "s1", model: "haiku", permissionMode: options.permissionMode, skills: ["unslop:unslop"], slash_commands: ["clear"], plugins: [{ name: "unslop" }] };
       for await (const m of prompt) {
+        prios[m.message.content] = m.priority ?? null;
         if (m.message.content === "ask") {
           // A question card: the chat's answer comes back as the tool's input.
           const r = await options.canUseTool("AskUserQuestion", { questions: [{ question: "Which?" }] }, { signal: new AbortController().signal });
@@ -313,6 +328,8 @@ async function selfCheck() {
   assert.equal(readJson(path.join(dir, "init.json")).skills[0], "unslop:unslop");
   assert.equal(seen[0].env.HC_TERMINAL_ID, k);
   assert.equal(seen[0].permissionMode, "bypassPermissions");
+  assert.equal(seen[0].systemPrompt.preset, "claude_code"); // Claude Code's own prompt, as in the terminal
+  assert.equal(readJson(path.join(dir, "live.json")).blocks, 1); // the reply landed: the chat reads it at once
 
   // A card: the request appears in asks/, the chat's answer file (hook-shaped) ends it with the answers.
   send(k, { type: "message", text: "ask" });
@@ -320,11 +337,16 @@ async function selfCheck() {
   for (let i = 0; !req && i < 40; i++) { await new Promise((r) => setTimeout(r, 50)); req = fs.readdirSync(path.join(dir, "asks")).find((f) => f.endsWith(".req.json")); }
   assert.ok(req, "a card request");
   assert.equal(readJson(path.join(dir, "live.json")).asking, 1);
+  // Sent while Claude works: Claude reads it at its next step, not after the turn.
+  send(k, { type: "message", text: "steer" });
+  await new Promise((r) => setTimeout(r, 100));
   const id = req.replace(".req.json", "");
   writeJson(path.join(dir, "asks", `${id}.ans.json`), { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { answers: { "Which?": "A" } } } } });
   for (let i = 0; !asked.length && i < 40; i++) await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(asked[0], { behavior: "allow", updatedInput: { answers: { "Which?": "A" } } });
   assert.equal(readJson(path.join(dir, "asks", `${id}.end`)).note, "Answered: A");
+  for (let i = 0; !("steer" in prios) && i < 40; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(prios, { you: null, ask: null, steer: "next" });
   assert.deepEqual(fs.readdirSync(path.join(dir, "asks")).filter((f) => !f.endsWith(".end")), []);
 
   send(k, { type: "stop" });

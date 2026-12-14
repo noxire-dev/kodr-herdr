@@ -7,9 +7,13 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   and adds **Claude (Kodr)** and **Claude (Kodr) terminal** to herdr's new-agent menu (`+`).
 - **Claude (Kodr)** (`docs/brief-agent-polish.md`) starts a chat-only session: no terminal,
   Claude runs through the Agent SDK on your own `claude` and login (`feed/kodr-agent.mjs`, a background process per
-  session that talks through `~/.kodr-herdr/t/<key>/`: `inbox/` in, `live.json` and `init.json` out). The reply
-  streams in as it's written; send, Queue/Steer, stop, permission modes and pasted images go straight to Claude
-  instead of through keys. The hooks, checkpoints and checks run as in a terminal session. Permission, question and
+  session that talks through `~/.kodr-herdr/t/<key>/`: `inbox/` in, `live.json` and `init.json` out). It runs Claude
+  Code's own system prompt (the `claude_code` preset, plus a note on where its answers show) with thinking summaries on,
+  so thinking rows have text. The reply streams in as it's written; each finished block (a tool call, its result, a
+  reply) bumps `blocks` in `live.json` and the chat reads it at once instead of at its next one-second refresh. Send,
+  Queue/Steer, stop, permission modes and pasted images go straight to Claude instead of through keys: a queued
+  message goes in with the SDK's `priority: "next"`, so Claude reads it after its current step in the same turn; Steer
+  interrupts first. (`priority: "now"` neither stopped a running tool nor kept the message, on Claude Code 2.1.347.) The hooks, checkpoints and checks run as in a terminal session. Permission, question and
   plan cards come from the SDK's `canUseTool`: the daemon writes the same `asks/<id>.req.json` the PermissionRequest
   hook does, waits for the chat's `.ans.json`, and counts open cards in `live.json` (`asking`), so the header and the
   Agents list say **Needs you**. The pane is named `kodr:<key>`, which tells the pane header it has no terminal; the
