@@ -78,7 +78,9 @@ Every feature in detail, with the command names scripts and keys can use. The RE
   Haiku. A chat-only session switches with the SDK's `setModel` (this session only); a terminal session gets `/model <id>`, which
   Claude also saves as the default for new sessions.
   `/resume` opens Past sessions (Ctrl+Shift+H) instead of going to Claude: its picker can't show in the chat, and a
-  chat-only session can't run it. A slash command's reply in a chat-only session shows under it, as in a terminal one.
+  chat-only session can't run it. Every Claude Code session on this computer, newest first, this space's folder on top;
+  a pick opens as a chat tab with the whole conversation (`kodr-agent.mjs here <folder> --resume <id>`), in the space
+  for its folder, else this one; one already open in a tab or a chat is focused instead. A slash command's reply in a chat-only session shows under it, as in a terminal one.
   Every code block in a reply has Copy; a turn's end line has Copy and Quote for its last reply (on hover); an open tool shows
   Copy on its command. New rows fade in; scrolled up, the chat stays put and offers Jump to latest.
   Claude's thinking, which the terminal shows and which often carries its progress notes, is a muted line among the

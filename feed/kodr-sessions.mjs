@@ -2,7 +2,7 @@
 // Lists past Claude Code sessions for the Past sessions picker: every ~/.claude/projects/*/<id>.jsonl,
 // newest first, with its title, folder and first message. Transcripts run to hundreds of MB, so only
 // each file's head (folder, first message) and tail (latest title) are read.
-//   kodr-sessions.mjs   prints {"sessions":[{id, title, first, cwd, at, gone}]} or {"error":"…"}
+//   kodr-sessions.mjs   prints {"sessions":[{id, title, first, cwd, at, gone, chat?}]} (chat: the pane of a chat tab it is open in) or {"error":"…"}
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -66,7 +66,26 @@ export function list(dir = path.join(os.homedir(), ".claude", "projects")) {
       } catch {}
     }
   }
+  const chats = openChats();
+  for (const s of out) if (chats[s.id]) s.chat = chats[s.id];
   return out.sort((a, b) => b.at - a.at);
+}
+
+// Sessions open in a chat-only tab now (feed/kodr-agent.mjs runs them): session id → that chat's pane, so the
+// picker goes there instead of starting a second Claude on the same conversation.
+function openChats(dir = path.join(os.homedir(), ".kodr-herdr", "t")) {
+  const alive = (pid) => { try { return Boolean(pid) && process.kill(pid, 0); } catch (e) { return e.code === "EPERM"; } };
+  const read = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
+  const out = {};
+  let keys = [];
+  try { keys = fs.readdirSync(dir); } catch {}
+  for (const k of keys) {
+    const l = read(path.join(dir, k, "live.json"));
+    if (!l?.session || l.state === "ended" || !alive(l.pid)) continue;
+    const pane = read(path.join(dir, k, "tab.json"))?.pane;
+    if (pane) out[l.session] = pane;
+  }
+  return out;
 }
 
 if (process.argv[2] === "--self-check") {

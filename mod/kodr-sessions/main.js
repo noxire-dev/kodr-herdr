@@ -1,7 +1,7 @@
 // Past sessions: every Claude Code conversation on this computer (feed/kodr-sessions.mjs), newest
-// first, the shown space's folder on top. Type to filter, ↑/↓ and Enter to reopen it with
-// `claude --resume` in a new tab (in the space for its folder, or a new space), Esc to leave.
-// One that's already open in a tab goes there instead. Opened with Ctrl+Shift+H (mod.open:kodr-sessions).
+// first, the shown space's folder on top. Type to filter, ↑/↓ and Enter to reopen it as a chat tab with the whole
+// conversation (in the space for its folder, else the shown one), Esc to leave. Chat's /resume opens it too.
+// One that's already open in a tab or a chat goes there instead. Opened with Ctrl+Shift+H (mod.open:kodr-sessions).
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, terminals, run, exec, theme, props, closeOverlay, home, readTextFile } from "herdr";
@@ -72,13 +72,13 @@ export default class Sessions extends View {
     const s = r?.s ?? r;
     if (!s?.id || s.gone || !this.config) return;
     this.close();
+    if (s.chat) return run("pane.focus", { pane: s.chat });
     const t = this.open.get(s.id);
     if (t) return run("agent.focus", { terminal: t });
-    const argv = [...this.config.launch, "--resume", s.id];
+    // A chat tab (feed/kodr-agent.mjs here) with the whole conversation, in the space for its folder, else this one.
     const name = s.title.length > 28 ? `${s.title.slice(0, 27)}…` : s.title;
-    const space = spaces().find((w) => !w.machine && norm(w.folder) === norm(s.cwd));
-    if (space) run("tab.new", { name, space: space.id, folder: s.cwd, argv });
-    else run("space.new", { name: base(s.cwd), folder: s.cwd, argv });
+    const space = spaces().find((w) => !w.machine && norm(w.folder) === norm(s.cwd)) ?? spaces().find((w) => w.active && !w.machine);
+    exec(this.config.node, [`${this.config.root}/feed/kodr-agent.mjs`, "here", s.cwd, "--resume", s.id, "--name", name, ...(space ? ["--space", space.id] : [])]).catch(() => {});
   }
 
   render() {
@@ -94,7 +94,7 @@ export default class Sessions extends View {
 
     const row = (r, i) => {
       if (r.head) return div().id(`sh${i}`).px(10).pt(i ? 12 : 4).pb(4).text_size(11).font_semibold().text_color(t.dim).child(r.head);
-      const s = r.s, on = r === sel, live = this.open.has(s.id);
+      const s = r.s, on = r === sel, live = this.open.has(s.id) || Boolean(s.chat);
       return h_flex().id(`s${i}`).mx(4).px(10).py(6).gap(10).items_center().rounded(4)
         .when(!s.gone, (el) => el.cursor_pointer().hover((st) => st.bg(t.hover)).on_click((_e, cx) => this.go(r, cx)))
         .when(on, (el) => el.bg(t.selected))
@@ -128,8 +128,8 @@ export default class Sessions extends View {
         ? div().px(10).py(8).text_size(12.5).text_color(this.error ? t.blocked : t.dim).child(message)
         : v_flex().id("s-list").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll).children(rows.map(row)))
       .when(Boolean(sel), (el) => el.child(div().text_size(11).text_color(t.dim)
-        .child(this.open.has(sel.s.id) ? "Enter goes to its tab"
+        .child(this.open.has(sel.s.id) || sel.s.chat ? "Enter goes to its tab"
           : Date.now() - sel.s.at < 120_000 ? `Written to ${ago(sel.s.at) === "now" ? "just now" : `${ago(sel.s.at)} ago`}: if it's still open somewhere else, two Claudes would share it`
-          : `Enter reopens it in ${base(sel.s.cwd)} with claude --resume`)));
+          : `Enter reopens it in ${base(sel.s.cwd)} as a chat, the whole conversation`)));
   }
 }

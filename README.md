@@ -94,7 +94,7 @@ chat view of it.
 | `Ctrl+F` (in a chat) | Find in the chat |
 | `Ctrl+Shift+R` | Review this session's turns |
 | `Ctrl+Shift+G` | Mission |
-| `Ctrl+Shift+H` | Past sessions, to resume one |
+| `Ctrl+Shift+H` | Past sessions, to resume one as a chat (or `/resume` in a chat) |
 | `Ctrl+Shift+U` | Preview |
 | `Ctrl+Shift+I` | Browser pane beside this one |
 
